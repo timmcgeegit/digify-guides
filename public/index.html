@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Technical Guides</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #2563eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    main {
+      max-width: 760px;
+      margin: 64px auto;
+      padding: 0 24px;
+    }
+    h1 {
+      font-size: 2rem;
+      letter-spacing: -0.02em;
+      margin: 0 0 8px;
+    }
+    .sub {
+      color: var(--muted);
+      margin: 0 0 32px;
+    }
+    .card {
+      display: block;
+      text-decoration: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px 24px;
+      color: inherit;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .card:hover {
+      border-color: var(--accent);
+      box-shadow: 0 6px 20px rgba(37, 99, 235, 0.08);
+    }
+    .card h2 {
+      margin: 0 0 6px;
+      font-size: 1.2rem;
+      color: var(--accent);
+    }
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.96rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Technical Guides</h1>
+    <p class="sub">Shareable architecture explainers and practical IT primers.</p>
+    <a class="card" href="/tailscale/">
+      <h2>How Tailscale Works (and Why It’s Not Like Surfshark) →</h2>
+      <p>A visual guide for network managers covering peer-to-peer WireGuard mesh networking, NAT traversal without open firewall ports, Subnet Routers, and how Tailscale differs from commercial privacy VPNs.</p>
+    </a>
+  </main>
+</body>
+</html>

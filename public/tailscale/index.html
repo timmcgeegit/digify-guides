@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How Tailscale Works — A Network Manager's Guide</title>
+  <meta name="description" content="A clear, visual guide explaining how Tailscale works under the hood, how it differs from commercial privacy VPNs like Surfshark, and how it fits into an existing business network." />
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-muted: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-secondary: #334155;
+      --text-muted: #64748b;
+      --accent: #2563eb;
+      --accent-dark: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --emerald: #059669;
+      --emerald-soft: #ecfdf5;
+      --emerald-border: #a7f3d0;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --amber-border: #fde68a;
+      --rose: #e11d48;
+      --rose-soft: #fff1f2;
+      --rose-border: #fecdd3;
+      --indigo: #4f46e5;
+      --radius: 14px;
+      --radius-sm: 8px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.68;
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Header / Hero */
+    .hero {
+      background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+      color: #f8fafc;
+      padding: 64px 24px 56px;
+      border-bottom: 1px solid #1e293b;
+    }
+
+    .hero-inner {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #93c5fd;
+      background: rgba(37, 99, 235, 0.18);
+      border: 1px solid rgba(147, 197, 253, 0.28);
+      padding: 5px 12px;
+      border-radius: 999px;
+      margin-bottom: 18px;
+    }
+
+    .hero h1 {
+      margin: 0 0 16px;
+      font-size: clamp(2rem, 4vw, 2.85rem);
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      font-weight: 800;
+    }
+
+    .hero-subtitle {
+      margin: 0 0 28px;
+      font-size: 1.15rem;
+      line-height: 1.6;
+      color: #cbd5e1;
+      max-width: 740px;
+    }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 24px;
+      font-size: 14px;
+      color: #94a3b8;
+    }
+
+    .hero-meta span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Navigation bar */
+    .toc-bar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .toc-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .toc-inner::-webkit-scrollbar {
+      display: none;
+    }
+
+    .toc-link {
+      flex: 0 0 auto;
+      text-decoration: none;
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .toc-link:hover {
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+    }
+
+    /* Main Container */
+    main {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+    }
+
+    section {
+      margin-bottom: 56px;
+      scroll-margin-top: 72px;
+    }
+
+    h2 {
+      font-size: 1.65rem;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+      margin: 0 0 14px;
+      color: var(--text);
+      font-weight: 800;
+    }
+
+    h3 {
+      font-size: 1.15rem;
+      line-height: 1.35;
+      margin: 26px 0 10px;
+      color: var(--text);
+      font-weight: 700;
+    }
+
+    p {
+      margin: 0 0 16px;
+      color: var(--text-secondary);
+    }
+
+    strong {
+      color: var(--text);
+    }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: #0f172a;
+    }
+
+    /* TL;DR Card */
+    .tldr-card {
+      background: var(--surface);
+      border: 1px solid var(--accent-border);
+      border-left: 5px solid var(--accent);
+      border-radius: var(--radius);
+      padding: 24px 26px;
+      box-shadow: var(--shadow);
+      margin-bottom: 44px;
+    }
+
+    .tldr-label {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+
+    .tldr-card p:last-child {
+      margin-bottom: 0;
+    }
+
+    /* Key Takeaways Grid */
+    .pillars {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin: 24px 0 32px;
+    }
+
+    .pillar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .pillar-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 15px;
+      margin-bottom: 10px;
+    }
+
+    .pillar-icon.blue { background: var(--accent-soft); color: var(--accent-dark); }
+    .pillar-icon.green { background: var(--emerald-soft); color: var(--emerald); }
+    .pillar-icon.amber { background: var(--amber-soft); color: var(--amber); }
+
+    .pillar h4 {
+      margin: 0 0 6px;
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .pillar p {
+      margin: 0;
+      font-size: 14.5px;
+      line-height: 1.55;
+      color: var(--text-muted);
+    }
+
+    /* Diagram Figure Card */
+    .diagram-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      margin: 26px 0 30px;
+    }
+
+    .diagram-header {
+      padding: 14px 20px;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .diagram-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .diagram-badge {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      background: #ffffff;
+      border: 1px solid var(--border);
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+
+    .diagram-body {
+      padding: 16px;
+      overflow-x: auto;
+    }
+
+    .diagram-body svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      min-width: 660px;
+    }
+
+    .diagram-caption {
+      padding: 12px 20px 15px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+      background: #fcfdff;
+      border-top: 1px solid var(--border);
+      margin: 0;
+    }
+
+    /* Comparison Table */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+      overflow-x: auto;
+      margin: 24px 0 28px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 640px;
+      font-size: 14.5px;
+    }
+
+    thead th {
+      text-align: left;
+      padding: 14px 18px;
+      background: #f8fafc;
+      border-bottom: 2px solid var(--border);
+      font-size: 13px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+    }
+
+    thead th.col-surf { color: #b45309; background: #fffbeb; }
+    thead th.col-ts { color: #1d4ed8; background: #eff6ff; }
+
+    tbody td {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      color: var(--text-secondary);
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    tbody td:first-child {
+      font-weight: 700;
+      color: var(--text);
+      width: 22%;
+    }
+
+    /* Callouts */
+    .callout {
+      border-radius: var(--radius);
+      padding: 18px 22px;
+      margin: 22px 0;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .callout.info {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+    }
+
+    .callout.green {
+      background: var(--emerald-soft);
+      border-color: var(--emerald-border);
+    }
+
+    .callout.amber {
+      background: var(--amber-soft);
+      border-color: var(--amber-border);
+    }
+
+    .callout-title {
+      font-weight: 800;
+      font-size: 14.5px;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+
+    .callout p {
+      margin: 0;
+      font-size: 14.5px;
+    }
+
+    /* Interactive Scenario Explorer */
+    .scenario-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      margin: 24px 0 32px;
+    }
+
+    .scenario-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 16px 20px;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .scenario-btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: #ffffff;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .scenario-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent-dark);
+    }
+
+    .scenario-btn[aria-selected="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
+    }
+
+    .scenario-panel {
+      padding: 22px 24px;
+      display: none;
+    }
+
+    .scenario-panel.active {
+      display: block;
+    }
+
+    .scenario-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 18px;
+      margin-top: 12px;
+    }
+
+    .scenario-col {
+      border-radius: 10px;
+      padding: 16px 18px;
+      border: 1px solid var(--border);
+    }
+
+    .scenario-col.surf {
+      background: #fffdf7;
+      border-color: var(--amber-border);
+    }
+
+    .scenario-col.ts {
+      background: #f8fbff;
+      border-color: var(--accent-border);
+    }
+
+    .scenario-col h4 {
+      margin: 0 0 8px;
+      font-size: 14px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .scenario-col.surf h4 { color: #b45309; }
+    .scenario-col.ts h4 { color: #1d4ed8; }
+
+    .scenario-col p {
+      margin: 0;
+      font-size: 14.5px;
+    }
+
+    .path-pill {
+      display: inline-block;
+      margin-top: 10px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 6px;
+      color: var(--text);
+    }
+
+    /* FAQ Accordion */
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    details.faq-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 16px 20px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    details.faq-item summary {
+      font-weight: 700;
+      color: var(--text);
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+
+    details.faq-item summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.faq-item summary::after {
+      content: "+";
+      font-size: 20px;
+      font-weight: 400;
+      color: var(--accent);
+      flex-shrink: 0;
+      transition: transform 0.15s ease;
+    }
+
+    details.faq-item[open] summary::after {
+      content: "−";
+    }
+
+    details.faq-item .faq-body {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 15px;
+      color: var(--text-secondary);
+    }
+
+    details.faq-item .faq-body p:last-child {
+      margin-bottom: 0;
+    }
+
+    /* Feature List */
+    .checklist {
+      list-style: none;
+      padding: 0;
+      margin: 16px 0 24px;
+      display: grid;
+      gap: 10px;
+    }
+
+    .checklist li {
+      position: relative;
+      padding-left: 28px;
+      color: var(--text-secondary);
+    }
+
+    .checklist li::before {
+      content: "✓";
+      position: absolute;
+      left: 0;
+      top: 1px;
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      color: var(--emerald);
+      font-weight: 800;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 28px 24px;
+      text-align: center;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    /* Print Styles */
+    @media print {
+      .toc-bar, .scenario-tabs { display: none !important; }
+      .scenario-panel { display: block !important; border-bottom: 1px solid #e2e8f0; }
+      body { background: #ffffff; }
+      .hero { background: #0f172a !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .diagram-card, .tldr-card, .table-wrap, details.faq-item { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HERO -->
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="eyebrow">Network Architecture Explainer</div>
+      <h1>How Tailscale Works (and Why It’s Not Like Surfshark)</h1>
+      <p class="hero-subtitle">
+        Both Tailscale and Surfshark are called “VPNs,” yet they solve completely different networking problems.
+        Here is a clear, under-the-hood guide for network managers on how Tailscale creates a private mesh network without opening firewall ports or slowing down your internet.
+      </p>
+      <div class="hero-meta">
+        <span><strong>Reading time:</strong> ~6 minutes</span>
+        <span><strong>Audience:</strong> IT &amp; Network Managers</span>
+        <span><strong>Core Protocol:</strong> WireGuard® Peer-to-Peer Mesh</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- STICKY SECTION NAV -->
+  <nav class="toc-bar" aria-label="Article sections">
+    <div class="toc-inner">
+      <a class="toc-link" href="#two-vpns">Tailscale vs. Surfshark</a>
+      <a class="toc-link" href="#how-it-works">Control vs. Data Plane</a>
+      <a class="toc-link" href="#firewalls">No Open Ports (NAT)</a>
+      <a class="toc-link" href="#your-network">Fitting Into Your LAN</a>
+      <a class="toc-link" href="#scenarios">Traffic Scenarios</a>
+      <a class="toc-link" href="#faq">Security FAQ</a>
+    </div>
+  </nav>
+
+  <main>
+
+    <!-- TL;DR -->
+    <div class="tldr-card">
+      <div class="tldr-label">The Short Version</div>
+      <p>
+        <strong>Commercial privacy VPNs (like Surfshark, NordVPN, or ExpressVPN)</strong> send <em>all</em> of your internet traffic through a third-party server so websites and your ISP can’t see your real IP address or location.
+      </p>
+      <p>
+        <strong>Tailscale</strong> is a <strong>private mesh network</strong>. It links your company’s laptops, servers, and offices directly to one another over encrypted peer-to-peer WireGuard tunnels—making them behave as if they were plugged into the same secure office switch, no matter where they are in the world—while leaving everyday web browsing on your normal internet connection.
+      </p>
+    </div>
+
+    <div class="pillars">
+      <div class="pillar">
+        <div class="pillar-icon blue">⇄</div>
+        <h4>Direct Peer-to-Peer</h4>
+        <p>Devices connect straight to each other instead of funneling everything through a single VPN appliance or commercial server.</p>
+      </div>
+      <div class="pillar">
+        <div class="pillar-icon green">🔒</div>
+        <h4>Zero Open Firewall Ports</h4>
+        <p>Works behind standard NAT routers and office firewalls with no port forwarding and no exposed VPN login page on the public internet.</p>
+      </div>
+      <div class="pillar">
+        <div class="pillar-icon amber">⚡</div>
+        <h4>Split-Tunnel by Default</h4>
+        <p>Only private traffic uses the tunnel. Zoom, Google Workspace, and web browsing go straight out your local ISP at full speed.</p>
+      </div>
+    </div>
+
+    <!-- SECTION 1: COMMERCIAL PRIVACY VPN vs TAILSCALE -->
+    <section id="two-vpns">
+      <h2>1. Two Kinds of “VPN”: Commercial Privacy VPN vs. Tailscale</h2>
+      <p>
+        The word “VPN” (Virtual Private Network) is overloaded. Historically, businesses used VPN appliances (like Cisco AnyConnect, SonicWall, FortiGate, or OpenVPN) to let remote staff reach the office LAN. Later, consumer brands like <strong>Surfshark</strong> popularized “VPN” to mean an internet-privacy proxy.
+      </p>
+      <p>
+        Tailscale belongs to the <strong>private network connectivity</strong> family—modernized so you don’t have to manage a central firewall concentrator, static IPs, or brittle IPsec tunnels.
+      </p>
+
+      <!-- DIAGRAM 1: Surfshark vs Tailscale -->
+      <figure class="diagram-card">
+        <div class="diagram-header">
+          <span class="diagram-title">Figure 1 — Traffic Architecture: Surfshark vs. Tailscale</span>
+          <span class="diagram-badge">Architecture Comparison</span>
+        </div>
+        <div class="diagram-body">
+          <svg viewBox="0 0 920 432" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Side by side architecture diagram comparing Surfshark commercial privacy VPN and Tailscale mesh VPN">
+            <defs>
+              <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#d97706" />
+              </marker>
+              <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#64748b" />
+              </marker>
+              <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#2563eb" />
+              </marker>
+              <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#059669" />
+              </marker>
+            </defs>
+
+            <!-- LEFT PANEL: SURFSHARK -->
+            <rect x="14" y="14" width="436" height="404" rx="14" fill="#fffdf7" stroke="#fde68a" stroke-width="1.5" />
+            <rect x="14" y="14" width="436" height="62" rx="14" fill="#fef3c7" />
+            <rect x="14" y="60" width="436" height="16" fill="#fef3c7" />
+            <text x="32" y="42" font-size="16" font-weight="800" fill="#92400e">Commercial Privacy VPN (e.g., Surfshark)</text>
+            <text x="32" y="62" font-size="12.5" font-weight="500" fill="#b45309">Full-tunnel internet detour via a shared provider server</text>
+
+            <!-- Left Panel: Device -->
+            <rect x="30" y="170" width="96" height="78" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+            <text x="78" y="203" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Your Laptop</text>
+            <text x="78" y="222" text-anchor="middle" font-size="11" fill="#64748b">Home / Wi-Fi</text>
+
+            <!-- Arrow Laptop -> Surfshark -->
+            <line x1="126" y1="209" x2="184" y2="209" stroke="#d97706" stroke-width="3" marker-end="url(#arrow-amber)" />
+            <text x="155" y="195" text-anchor="middle" font-size="10.5" font-weight="700" fill="#b45309">ALL traffic</text>
+            <text x="155" y="226" text-anchor="middle" font-size="10" fill="#92400e">Encrypted</text>
+
+            <!-- Surfshark Server -->
+            <rect x="190" y="156" width="110" height="106" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="2" />
+            <text x="245" y="186" text-anchor="middle" font-size="12.5" font-weight="800" fill="#92400e">Surfshark</text>
+            <text x="245" y="203" text-anchor="middle" font-size="12.5" font-weight="800" fill="#92400e">Exit Server</text>
+            <rect x="203" y="216" width="84" height="20" rx="5" fill="#fef3c7" />
+            <text x="245" y="230" text-anchor="middle" font-size="10" font-weight="700" fill="#b45309">Shared Public IP</text>
+            <text x="245" y="252" text-anchor="middle" font-size="9.5" fill="#92400e">Decrypts &amp; forwards</text>
+
+            <!-- Arrow Surfshark -> Public Internet -->
+            <path d="M 300 186 C 322 186, 324 136, 344 136" fill="none" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow-slate)" />
+            <rect x="348" y="106" width="88" height="60" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+            <text x="392" y="132" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Websites &amp;</text>
+            <text x="392" y="149" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Public Web</text>
+
+            <!-- Blocked path to Office Server -->
+            <path d="M 300 232 C 322 232, 324 276, 344 276" fill="none" stroke="#e11d48" stroke-width="2" stroke-dasharray="5,4" />
+            <circle cx="323" cy="256" r="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.5" />
+            <text x="323" y="260" text-anchor="middle" font-size="12" font-weight="800" fill="#e11d48">✕</text>
+            <rect x="348" y="246" width="88" height="62" rx="10" fill="#fff1f2" stroke="#fecdd3" stroke-width="1.5" />
+            <text x="392" y="271" text-anchor="middle" font-size="11.5" font-weight="700" fill="#9f1239">Your Office</text>
+            <text x="392" y="287" text-anchor="middle" font-size="11.5" font-weight="700" fill="#9f1239">Server / LAN</text>
+            <text x="392" y="301" text-anchor="middle" font-size="9.5" fill="#be123c">Not reachable</text>
+
+            <!-- Left Footer Note -->
+            <rect x="30" y="346" width="404" height="56" rx="9" fill="#ffffff" stroke="#fde68a" stroke-width="1.2" />
+            <text x="44" y="369" font-size="11.5" font-weight="700" fill="#92400e">Goal: Hide your public IP from your ISP &amp; websites.</text>
+            <text x="44" y="388" font-size="11.5" fill="#475569">Adds a third-party hop; does not connect your private devices.</text>
+
+            <!-- RIGHT PANEL: TAILSCALE -->
+            <rect x="470" y="14" width="436" height="404" rx="14" fill="#f8fbff" stroke="#bfdbfe" stroke-width="1.5" />
+            <rect x="470" y="14" width="436" height="62" rx="14" fill="#dbeafe" />
+            <rect x="470" y="60" width="436" height="16" fill="#dbeafe" />
+            <text x="488" y="42" font-size="16" font-weight="800" fill="#1e3a8a">Tailscale (Private Mesh VPN)</text>
+            <text x="488" y="62" font-size="12.5" font-weight="500" fill="#1d4ed8">Direct encrypted peer-to-peer mesh + normal internet</text>
+
+            <!-- Right Panel: Device -->
+            <rect x="488" y="170" width="98" height="78" rx="10" fill="#ffffff" stroke="#93c5fd" stroke-width="1.8" />
+            <text x="537" y="203" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Your Laptop</text>
+            <text x="537" y="221" text-anchor="middle" font-size="10.5" font-family="ui-monospace, monospace" fill="#2563eb">100.84.12.5</text>
+
+            <!-- Path 1: Normal Internet (Split-tunnel) -->
+            <path d="M 586 186 C 640 186, 650 124, 738 124" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#arrow-slate)" />
+            <rect x="612" y="106" width="114" height="22" rx="6" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1" />
+            <text x="669" y="121" text-anchor="middle" font-size="10" font-weight="700" fill="#475569">Direct via local ISP</text>
+
+            <rect x="744" y="96" width="144" height="54" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+            <text x="816" y="120" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Websites &amp; SaaS</text>
+            <text x="816" y="137" text-anchor="middle" font-size="10.5" fill="#64748b">Unchanged, full speed</text>
+
+            <!-- Path 2: Direct WireGuard to Office Server -->
+            <line x1="592" y1="210" x2="738" y2="210" stroke="#059669" stroke-width="3" marker-start="url(#arrow-green)" marker-end="url(#arrow-green)" />
+            <rect x="610" y="197" width="110" height="26" rx="6" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1" />
+            <text x="665" y="214" text-anchor="middle" font-size="10.5" font-weight="800" fill="#047857">WireGuard® P2P</text>
+
+            <rect x="744" y="180" width="144" height="58" rx="10" fill="#ffffff" stroke="#059669" stroke-width="1.8" />
+            <text x="816" y="205" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Office File Server</text>
+            <text x="816" y="223" text-anchor="middle" font-size="10.5" font-family="ui-monospace, monospace" fill="#059669">100.101.44.18</text>
+
+            <!-- Path 3: Direct WireGuard to Cloud VM / NAS -->
+            <path d="M 586 232 C 640 232, 650 292, 738 292" fill="none" stroke="#2563eb" stroke-width="2.8" marker-start="url(#arrow-blue)" marker-end="url(#arrow-blue)" />
+            <rect x="608" y="276" width="114" height="24" rx="6" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1" />
+            <text x="665" y="292" text-anchor="middle" font-size="10.5" font-weight="800" fill="#1d4ed8">WireGuard® P2P</text>
+
+            <rect x="744" y="264" width="144" height="58" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="1.8" />
+            <text x="816" y="289" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Cloud VM / Office B</text>
+            <text x="816" y="307" text-anchor="middle" font-size="10.5" font-family="ui-monospace, monospace" fill="#2563eb">100.72.9.30</text>
+
+            <!-- Mesh link between Server & Cloud -->
+            <line x1="816" y1="238" x2="816" y2="264" stroke="#2563eb" stroke-width="2" stroke-dasharray="3,2" />
+
+            <!-- Right Footer Note -->
+            <rect x="488" y="346" width="400" height="56" rx="9" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.2" />
+            <text x="502" y="369" font-size="11.5" font-weight="700" fill="#1e3a8a">Goal: Connect your own devices &amp; networks securely.</text>
+            <text x="502" y="388" font-size="11.5" fill="#475569">No third-party data chokepoint; encrypted strictly end-to-end.</text>
+          </svg>
+        </div>
+        <p class="diagram-caption">
+          Surfshark routes all internet traffic through Surfshark’s servers to mask your public IP. Tailscale builds direct encrypted tunnels exclusively between your authorized devices, leaving normal web traffic fast and direct.
+        </p>
+      </figure>
+
+      <!-- COMPARISON TABLE -->
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Capability</th>
+              <th class="col-surf">Commercial Privacy VPN (Surfshark)</th>
+              <th class="col-ts">Tailscale (Mesh Overlay VPN)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Primary Purpose</td>
+              <td>Hide your browsing IP from your ISP, public Wi-Fi, or websites; change apparent geo-location.</td>
+              <td>Securely connect your company’s laptops, servers, cloud resources, and offices together.</td>
+            </tr>
+            <tr>
+              <td>Traffic Path</td>
+              <td><strong>Hub-and-spoke:</strong> 100% of traffic hairpins through a commercial exit server.</td>
+              <td><strong>Peer-to-peer mesh:</strong> Devices talk directly to each other over the shortest path.</td>
+            </tr>
+            <tr>
+              <td>Normal Web Browsing</td>
+              <td>Routed through the VPN provider (can add latency, CAPTCHAs, or blocked banking logins).</td>
+              <td><strong>Untouched by default</strong> (split-tunnel). Goes straight out your local ISP at native speed.</td>
+            </tr>
+            <tr>
+              <td>Who Can See Traffic?</td>
+              <td>Encrypted to the provider, then <strong>decrypted at the provider’s exit server</strong> before hitting the internet.</td>
+              <td><strong>End-to-end encrypted</strong> between your own devices. Tailscale never holds your private keys or sees your traffic.</td>
+            </tr>
+            <tr>
+              <td>Access to Private LAN / Servers</td>
+              <td>Not designed for it. Doesn’t let remote staff reach internal file servers or RDP/SSH safely.</td>
+              <td>Built specifically for it—both per-device installs and Subnet Routers for whole office LANs.</td>
+            </tr>
+            <tr>
+              <td>Authentication &amp; Access Control</td>
+              <td>Shared username/password subscription; no granular per-server permissions.</td>
+              <td>Tied to your company SSO (Google Workspace, Microsoft Entra ID, Okta, etc.) with fine-grained firewall rules.</td>
+            </tr>
+            <tr>
+              <td>Firewall Configuration</td>
+              <td>Outbound only (client app).</td>
+              <td><strong>Outbound only</strong> on every side—no inbound port forwarding or public VPN gateway needed.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <div class="callout-title">“Wait—can Tailscale still protect me on hotel or coffee-shop Wi-Fi?”</div>
+        <p>
+          <strong>Yes, optionally.</strong> Tailscale has a feature called an <strong>Exit Node</strong>. You can designate a trusted machine—such as a server in your own office—as an Exit Node. When an employee is on untrusted airport Wi-Fi, they can toggle that Exit Node on with one click to route all internet traffic securely through your office connection (or optionally through an integrated privacy partner like Mullvad). When they’re back home, they toggle it off while staying connected to office servers.
+        </p>
+      </div>
+    </section>
+
+    <!-- SECTION 2: HOW IT WORKS UNDER THE HOOD -->
+    <section id="how-it-works">
+      <h2>2. How Tailscale Works Under the Hood: Control Plane vs. Data Plane</h2>
+      <p>
+        The cleanest way to understand Tailscale is to borrow a classic networking distinction: it separates the <strong>Control Plane</strong> (coordination and policy) from the <strong>Data Plane</strong> (your actual files, databases, remote desktop sessions, and network packets).
+      </p>
+
+      <!-- DIAGRAM 2: Control Plane vs Data Plane -->
+      <figure class="diagram-card">
+        <div class="diagram-header">
+          <span class="diagram-title">Figure 2 — Separation of Control Plane and Data Plane</span>
+          <span class="diagram-badge">Security Architecture</span>
+        </div>
+        <div class="diagram-body">
+          <svg viewBox="0 0 920 426" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Control plane versus data plane architecture diagram for Tailscale">
+            <defs>
+              <marker id="arr-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#6366f1" />
+              </marker>
+              <marker id="arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#059669" />
+              </marker>
+            </defs>
+
+            <!-- CONTROL PLANE ZONE -->
+            <rect x="20" y="16" width="880" height="150" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6,4" />
+            <text x="38" y="40" font-size="12" font-weight="800" fill="#475569" letter-spacing="0.06em">CONTROL PLANE — MANAGED BY TAILSCALE (METADATA ONLY)</text>
+
+            <!-- Left Info Box -->
+            <rect x="38" y="56" width="186" height="90" rx="10" fill="#eef2ff" stroke="#c7d2fe" stroke-width="1.2" />
+            <text x="52" y="80" font-size="12" font-weight="800" fill="#3730a3">Identity Provider</text>
+            <text x="52" y="99" font-size="11.5" fill="#4338ca">Microsoft 365 / Entra</text>
+            <text x="52" y="116" font-size="11.5" fill="#4338ca">Google Workspace / Okta</text>
+            <text x="52" y="134" font-size="10.5" fill="#6366f1">Handles MFA &amp; offboarding</text>
+
+            <!-- Arrow IdP -> Coord -->
+            <line x1="224" y1="101" x2="258" y2="101" stroke="#6366f1" stroke-width="2" marker-end="url(#arr-indigo)" />
+
+            <!-- Center Coordination Server -->
+            <rect x="264" y="52" width="388" height="98" rx="12" fill="#ffffff" stroke="#4f46e5" stroke-width="2" />
+            <text x="458" y="78" text-anchor="middle" font-size="14.5" font-weight="800" fill="#1e1b4b">Tailscale Coordination Server</text>
+            <text x="458" y="97" text-anchor="middle" font-size="11.5" fill="#475569">Acts like an automated phonebook &amp; key-exchange broker</text>
+
+            <!-- 3 pills inside Coordination Server -->
+            <rect x="282" y="110" width="110" height="26" rx="6" fill="#eff6ff" stroke="#bfdbfe" />
+            <text x="337" y="127" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1d4ed8">Public Keys</text>
+
+            <rect x="403" y="110" width="110" height="26" rx="6" fill="#eff6ff" stroke="#bfdbfe" />
+            <text x="458" y="127" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1d4ed8">IPs &amp; MagicDNS</text>
+
+            <rect x="524" y="110" width="110" height="26" rx="6" fill="#eff6ff" stroke="#bfdbfe" />
+            <text x="579" y="127" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1d4ed8">ACL Policy Rules</text>
+
+            <!-- Right Security Guarantee Box -->
+            <rect x="676" y="56" width="206" height="90" rx="10" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.4" />
+            <text x="692" y="80" font-size="12" font-weight="800" fill="#065f46">Zero-Knowledge Data</text>
+            <text x="692" y="100" font-size="11.2" fill="#047857">• Never sees private keys</text>
+            <text x="692" y="118" font-size="11.2" fill="#047857">• Never decrypts traffic</text>
+            <text x="692" y="136" font-size="11.2" fill="#047857">• Never sits in data path</text>
+
+            <!-- Control plane dashed connectors down to devices -->
+            <line x1="340" y1="150" x2="152" y2="250" stroke="#6366f1" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arr-indigo)" />
+            <line x1="458" y1="150" x2="458" y2="250" stroke="#6366f1" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arr-indigo)" />
+            <line x1="576" y1="150" x2="764" y2="250" stroke="#6366f1" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arr-indigo)" />
+
+            <!-- Mid Label Pill -->
+            <rect x="306" y="182" width="304" height="26" rx="13" fill="#ffffff" stroke="#c7d2fe" stroke-width="1.2" />
+            <text x="458" y="199" text-anchor="middle" font-size="11" font-weight="700" fill="#4338ca">Shares public keys &amp; endpoint addresses only</text>
+
+            <!-- DATA PLANE ZONE -->
+            <rect x="20" y="222" width="880" height="190" rx="14" fill="#f0fdf4" stroke="#86efac" stroke-width="1.6" />
+            <text x="38" y="246" font-size="12" font-weight="800" fill="#065f46" letter-spacing="0.06em">DATA PLANE — YOUR PRIVATE TAILNET (100.64.0.0/10 WIREGUARD® MESH)</text>
+
+            <!-- Device 1 -->
+            <rect x="52" y="256" width="200" height="86" rx="11" fill="#ffffff" stroke="#059669" stroke-width="1.8" />
+            <text x="152" y="281" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0f172a">Remote Laptop</text>
+            <text x="152" y="300" text-anchor="middle" font-size="11.5" font-family="ui-monospace, monospace" fill="#2563eb">100.84.12.5</text>
+            <rect x="74" y="311" width="156" height="20" rx="5" fill="#ecfdf5" />
+            <text x="152" y="325" text-anchor="middle" font-size="10" font-weight="700" fill="#047857">🔑 Private Key stays on device</text>
+
+            <!-- Device 2 -->
+            <rect x="358" y="256" width="204" height="86" rx="11" fill="#ffffff" stroke="#059669" stroke-width="1.8" />
+            <text x="460" y="281" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0f172a">Office File Server</text>
+            <text x="460" y="300" text-anchor="middle" font-size="11.5" font-family="ui-monospace, monospace" fill="#2563eb">100.101.44.18</text>
+            <rect x="382" y="311" width="156" height="20" rx="5" fill="#ecfdf5" />
+            <text x="460" y="325" text-anchor="middle" font-size="10" font-weight="700" fill="#047857">🔑 Private Key stays on device</text>
+
+            <!-- Device 3 -->
+            <rect x="668" y="256" width="200" height="86" rx="11" fill="#ffffff" stroke="#059669" stroke-width="1.8" />
+            <text x="768" y="281" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0f172a">Cloud / Backup Server</text>
+            <text x="768" y="300" text-anchor="middle" font-size="11.5" font-family="ui-monospace, monospace" fill="#2563eb">100.72.9.30</text>
+            <rect x="690" y="311" width="156" height="20" rx="5" fill="#ecfdf5" />
+            <text x="768" y="325" text-anchor="middle" font-size="10" font-weight="700" fill="#047857">🔑 Private Key stays on device</text>
+
+            <!-- Horizontal WireGuard Tunnels -->
+            <line x1="256" y1="299" x2="352" y2="299" stroke="#059669" stroke-width="3.2" marker-start="url(#arr-emerald)" marker-end="url(#arr-emerald)" />
+            <text x="304" y="289" text-anchor="middle" font-size="10.5" font-weight="800" fill="#047857">WireGuard</text>
+
+            <line x1="566" y1="299" x2="662" y2="299" stroke="#059669" stroke-width="3.2" marker-start="url(#arr-emerald)" marker-end="url(#arr-emerald)" />
+            <text x="614" y="289" text-anchor="middle" font-size="10.5" font-weight="800" fill="#047857">WireGuard</text>
+
+            <!-- Bottom Direct Mesh Curve (Device 1 <-> Device 3) -->
+            <path d="M 152 344 C 152 396, 768 396, 768 344" fill="none" stroke="#059669" stroke-width="2.6" marker-start="url(#arr-emerald)" marker-end="url(#arr-emerald)" />
+            <rect x="266" y="370" width="388" height="26" rx="13" fill="#ffffff" stroke="#86efac" stroke-width="1.3" />
+            <text x="460" y="387" text-anchor="middle" font-size="11" font-weight="800" fill="#047857">Direct End-to-End Encrypted Tunnels — Your Data Never Touches Tailscale</text>
+          </svg>
+        </div>
+        <p class="diagram-caption">
+          Tailscale’s coordination server introduces your devices and distributes public keys and access rules. Once introduced, your devices encrypt and send packets directly to each other using WireGuard.
+        </p>
+      </figure>
+
+      <h3>Why this architecture matters in practice</h3>
+      <ul class="checklist">
+        <li><strong>Modern WireGuard® encryption:</strong> Instead of older, heavy protocols like IPsec or OpenVPN, Tailscale uses WireGuard—a lean, audited, high-throughput protocol that connects in milliseconds and easily saturates gigabit links.</li>
+        <li><strong>Stable private IPs that never clash with your LAN:</strong> Every device gets a permanent address in the reserved <code>100.64.0.0/10</code> range (Carrier-Grade NAT space). It never collides with typical office or home subnets like <code>192.168.1.x</code> or <code>10.0.0.x</code>, and the IP stays the same whether a laptop is in the office, at home, or on mobile hotspots.</li>
+        <li><strong>Automatic DNS (MagicDNS):</strong> Instead of memorizing IP addresses, you simply connect to <code>fileserver</code> or <code>backups</code> by name.</li>
+        <li><strong>Zero manual key wrangling:</strong> Setting up raw WireGuard manually across 30 devices means generating, copying, and rotating hundreds of key pairs. Tailscale automates the entire key lifecycle tied to your existing SSO logins.</li>
+      </ul>
+    </section>
+
+    <!-- SECTION 3: NO OPEN FIREWALL PORTS (NAT TRAVERSAL) -->
+    <section id="firewalls">
+      <h2>3. The “Magic” Part: How It Works Without Opening Firewall Ports</h2>
+      <p>
+        If you manage an office firewall, your first question is probably: <em>“My router uses NAT and blocks all unsolicited inbound traffic. How can a laptop at home connect straight to a server in my office without port forwarding?”</em>
+      </p>
+      <p>
+        Traditional VPNs require you to punch a hole in your firewall (opening a public UDP/TCP port), which immediately exposes a VPN login endpoint to automated internet scanners and brute-force attacks. Tailscale avoids this completely using <strong>coordinated NAT traversal</strong> (the same core technique used by video calls like FaceTime and Zoom) plus an encrypted fallback relay.
+      </p>
+
+      <!-- DIAGRAM 3: NAT Traversal + DERP -->
+      <figure class="diagram-card">
+        <div class="diagram-header">
+          <span class="diagram-title">Figure 3 — Connecting Through Firewalls With Zero Inbound Ports</span>
+          <span class="diagram-badge">NAT Traversal &amp; DERP</span>
+        </div>
+        <div class="diagram-body">
+          <svg viewBox="0 0 920 448" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Three step diagram showing outbound firewall check-in, UDP hole punching for direct WireGuard tunnels, and encrypted DERP relay fallback">
+            <defs>
+              <marker id="m-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#2563eb" />
+              </marker>
+              <marker id="m-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#059669" />
+              </marker>
+              <marker id="m-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#d97706" />
+              </marker>
+            </defs>
+
+            <!-- STAGE 1 -->
+            <rect x="16" y="14" width="888" height="126" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5" />
+            <circle cx="42" cy="40" r="13" fill="#2563eb" />
+            <text x="42" y="45" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">1</text>
+            <text x="64" y="45" font-size="14" font-weight="800" fill="#0f172a">Outbound Check-In (Both Firewalls Stay Closed to Inbound Traffic)</text>
+
+            <!-- S1 Elements -->
+            <rect x="34" y="64" width="122" height="58" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4" />
+            <text x="95" y="90" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Home Laptop</text>
+            <text x="95" y="108" text-anchor="middle" font-size="10.5" fill="#64748b">192.168.1.24</text>
+
+            <rect x="184" y="64" width="126" height="58" rx="8" fill="#fff1f2" stroke="#fda4af" stroke-width="1.4" />
+            <text x="247" y="88" text-anchor="middle" font-size="11.5" font-weight="800" fill="#9f1239">Home NAT Router</text>
+            <text x="247" y="106" text-anchor="middle" font-size="10" fill="#be123c">0 inbound ports open</text>
+
+            <line x1="156" y1="93" x2="180" y2="93" stroke="#2563eb" stroke-width="2" marker-end="url(#m-blue)" />
+
+            <line x1="310" y1="93" x2="366" y2="93" stroke="#2563eb" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#m-blue)" />
+            <text x="338" y="84" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1d4ed8">Outbound</text>
+
+            <rect x="372" y="62" width="176" height="62" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.6" />
+            <text x="460" y="88" text-anchor="middle" font-size="12" font-weight="800" fill="#1e3a8a">Coordination + STUN</text>
+            <text x="460" y="107" text-anchor="middle" font-size="10.5" fill="#1d4ed8">Learns external IP:port</text>
+
+            <line x1="610" y1="93" x2="554" y2="93" stroke="#2563eb" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#m-blue)" />
+            <text x="582" y="84" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1d4ed8">Outbound</text>
+
+            <rect x="610" y="64" width="126" height="58" rx="8" fill="#fff1f2" stroke="#fda4af" stroke-width="1.4" />
+            <text x="673" y="88" text-anchor="middle" font-size="11.5" font-weight="800" fill="#9f1239">Office Firewall</text>
+            <text x="673" y="106" text-anchor="middle" font-size="10" fill="#be123c">0 inbound ports open</text>
+
+            <line x1="764" y1="93" x2="740" y2="93" stroke="#2563eb" stroke-width="2" marker-end="url(#m-blue)" />
+
+            <rect x="764" y="64" width="122" height="58" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4" />
+            <text x="825" y="90" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Office Server</text>
+            <text x="825" y="108" text-anchor="middle" font-size="10.5" fill="#64748b">192.168.10.20</text>
+
+            <!-- STAGE 2 -->
+            <rect x="16" y="156" width="888" height="130" rx="12" fill="#f0fdf4" stroke="#86efac" stroke-width="1.6" />
+            <circle cx="42" cy="182" r="13" fill="#059669" />
+            <text x="42" y="187" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">2</text>
+            <text x="64" y="187" font-size="14" font-weight="800" fill="#065f46">Coordinated UDP Hole Punching → Direct Peer-to-Peer Tunnel (Typical ~90%+ of Connections)</text>
+
+            <rect x="34" y="208" width="122" height="58" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.6" />
+            <text x="95" y="234" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Home Laptop</text>
+            <text x="95" y="252" text-anchor="middle" font-size="10.5" fill="#047857">Sends outbound UDP</text>
+
+            <rect x="184" y="208" width="102" height="58" rx="8" fill="#ffffff" stroke="#86efac" stroke-width="1.4" />
+            <text x="235" y="233" text-anchor="middle" font-size="11" font-weight="700" fill="#065f46">Home NAT</text>
+            <text x="235" y="250" text-anchor="middle" font-size="10" fill="#047857">Allows reply</text>
+
+            <line x1="156" y1="237" x2="184" y2="237" stroke="#059669" stroke-width="3" />
+            <line x1="290" y1="237" x2="630" y2="237" stroke="#059669" stroke-width="3.5" marker-start="url(#m-green)" marker-end="url(#m-green)" />
+
+            <rect x="326" y="218" width="268" height="38" rx="19" fill="#ffffff" stroke="#059669" stroke-width="1.5" />
+            <text x="460" y="235" text-anchor="middle" font-size="11.5" font-weight="800" fill="#047857">Direct WireGuard® Tunnel</text>
+            <text x="460" y="249" text-anchor="middle" font-size="10" fill="#065f46">Lowest latency • Full bandwidth • No middleman</text>
+
+            <rect x="634" y="208" width="102" height="58" rx="8" fill="#ffffff" stroke="#86efac" stroke-width="1.4" />
+            <text x="685" y="233" text-anchor="middle" font-size="11" font-weight="700" fill="#065f46">Office NAT</text>
+            <text x="685" y="250" text-anchor="middle" font-size="10" fill="#047857">Allows reply</text>
+
+            <line x1="736" y1="237" x2="764" y2="237" stroke="#059669" stroke-width="3" />
+
+            <rect x="764" y="208" width="122" height="58" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.6" />
+            <text x="825" y="234" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Office Server</text>
+            <text x="825" y="252" text-anchor="middle" font-size="10.5" fill="#047857">Sends outbound UDP</text>
+
+            <!-- STAGE 3 -->
+            <rect x="16" y="302" width="888" height="132" rx="12" fill="#fffbeb" stroke="#fde68a" stroke-width="1.5" />
+            <circle cx="42" cy="328" r="13" fill="#d97706" />
+            <text x="42" y="333" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">3</text>
+            <text x="64" y="333" font-size="14" font-weight="800" fill="#92400e">Strict Firewall Fallback: Encrypted DERP Relay Over Standard HTTPS (TCP 443)</text>
+
+            <rect x="34" y="352" width="150" height="62" rx="8" fill="#ffffff" stroke="#fcd34d" stroke-width="1.4" />
+            <text x="109" y="378" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Device on Strict Wi-Fi</text>
+            <text x="109" y="396" text-anchor="middle" font-size="10" fill="#b45309">(e.g., Hotel / UDP blocked)</text>
+
+            <line x1="188" y1="383" x2="314" y2="383" stroke="#d97706" stroke-width="2.6" stroke-dasharray="6,3" marker-start="url(#m-amber)" marker-end="url(#m-amber)" />
+            <text x="251" y="373" text-anchor="middle" font-size="10" font-weight="700" fill="#92400e">HTTPS (Port 443)</text>
+            <text x="251" y="400" text-anchor="middle" font-size="9.5" fill="#b45309">WireGuard inside</text>
+
+            <rect x="320" y="348" width="280" height="70" rx="10" fill="#ffffff" stroke="#d97706" stroke-width="1.8" />
+            <text x="460" y="372" text-anchor="middle" font-size="12.5" font-weight="800" fill="#92400e">Tailscale DERP Relay Server</text>
+            <text x="460" y="390" text-anchor="middle" font-size="10.5" fill="#78350f">Forwards encrypted packets blindly</text>
+            <text x="460" y="407" text-anchor="middle" font-size="10" font-weight="700" fill="#047857">🔒 Still End-to-End Encrypted (Cannot Decrypt)</text>
+
+            <line x1="604" y1="383" x2="730" y2="383" stroke="#d97706" stroke-width="2.6" stroke-dasharray="6,3" marker-start="url(#m-amber)" marker-end="url(#m-amber)" />
+            <text x="667" y="373" text-anchor="middle" font-size="10" font-weight="700" fill="#92400e">HTTPS (Port 443)</text>
+            <text x="667" y="400" text-anchor="middle" font-size="9.5" fill="#b45309">WireGuard inside</text>
+
+            <rect x="736" y="352" width="150" height="62" rx="8" fill="#ffffff" stroke="#fcd34d" stroke-width="1.4" />
+            <text x="811" y="378" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Office Server</text>
+            <text x="811" y="396" text-anchor="middle" font-size="10" fill="#64748b">Upgrades to P2P if possible</text>
+          </svg>
+        </div>
+        <p class="diagram-caption">
+          Because both sides initiate outbound connections simultaneously, stateful firewalls allow the paired UDP traffic through without opening any permanent inbound ports. If a restrictive network blocks UDP entirely, Tailscale falls back over HTTPS through a DERP relay—still encrypted end-to-end.
+        </p>
+      </figure>
+
+      <div class="callout green">
+        <div class="callout-title">Security Win for Network Managers: Smaller Attack Surface</div>
+        <p>
+          With a traditional firewall VPN, port-scanning bots on the internet constantly probe your open VPN port looking for firmware vulnerabilities or leaked passwords. With Tailscale, your office firewall can stay <strong>completely stealth to the public internet</strong> (zero inbound ports exposed), dramatically shrinking your external attack surface.
+        </p>
+      </div>
+    </section>
+
+    <!-- SECTION 4: FITTING INTO YOUR EXISTING NETWORK -->
+    <section id="your-network">
+      <h2>4. How Tailscale Fits Into an Existing Office Network</h2>
+      <p>
+        You don’t need to replace your router, re-IP your office, or install Tailscale on every single printer, camera, switch, or legacy Windows server. Tailscale is designed to layer cleanly on top of what you already run.
+      </p>
+
+      <h3>Bridging legacy gear with a Subnet Router</h3>
+      <p>
+        Install Tailscale on <strong>one</strong> reliable device inside your office LAN—such as an existing Linux/Windows server, a small VM, a NAS (like Synology/TrueNAS), or even a Raspberry Pi—and configure it as a <strong>Subnet Router</strong>. That single gateway advertises your existing internal subnet (for example, <code>192.168.10.0/24</code>) into your tailnet.
+      </p>
+      <p>
+        Remote devices can then reach internal printers, file shares, management interfaces, and legacy appliances at their normal office IPs without modifying those devices at all.
+      </p>
+
+      <h3>Identity-based access control (Zero Trust)</h3>
+      <p>
+        Traditional VPNs often act like a moat: once someone logs in, they can scan and touch everything on the office network. Tailscale lets you define centralized <strong>Access Control Policies (ACLs / Grants)</strong> tied to user groups and device tags. You decide—down to the IP and port—who can reach what. And because logins tie into your Identity Provider (Microsoft 365, Google Workspace, Okta), suspending a departing employee’s account automatically revokes their VPN access.
+      </p>
+
+      <!-- DIAGRAM 4: Subnet Router + ACLs -->
+      <figure class="diagram-card">
+        <div class="diagram-header">
+          <span class="diagram-title">Figure 4 — Office Subnet Router &amp; Granular Access Policies</span>
+          <span class="diagram-badge">LAN Integration</span>
+        </div>
+        <div class="diagram-body">
+          <svg viewBox="0 0 920 374" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagram showing IT Admin and Contractor connecting through a Tailscale Subnet Router into an existing office LAN with granular allow and block rules">
+            <defs>
+              <marker id="g-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#059669" />
+              </marker>
+              <marker id="b-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#2563eb" />
+              </marker>
+            </defs>
+
+            <!-- Background Labels -->
+            <text x="28" y="34" font-size="12" font-weight="800" fill="#475569" letter-spacing="0.06em">REMOTE USERS (TAILNET)</text>
+            <text x="314" y="34" font-size="12" font-weight="800" fill="#1d4ed8" letter-spacing="0.06em">OFFICE GATEWAY</text>
+
+            <!-- User 1: IT Admin -->
+            <rect x="26" y="64" width="214" height="84" rx="11" fill="#ffffff" stroke="#059669" stroke-width="1.8" />
+            <text x="44" y="90" font-size="13.5" font-weight="800" fill="#0f172a">IT Admin Laptop</text>
+            <text x="44" y="109" font-size="11.5" fill="#475569">alex@company.com</text>
+            <rect x="44" y="119" width="114" height="19" rx="5" fill="#ecfdf5" />
+            <text x="101" y="132" text-anchor="middle" font-size="10" font-weight="700" fill="#047857">group:it-admins</text>
+
+            <!-- User 2: Contractor -->
+            <rect x="26" y="218" width="214" height="84" rx="11" fill="#ffffff" stroke="#2563eb" stroke-width="1.8" />
+            <text x="44" y="244" font-size="13.5" font-weight="800" fill="#0f172a">External Contractor</text>
+            <text x="44" y="263" font-size="11.5" fill="#475569">sam@vendor.com</text>
+            <rect x="44" y="273" width="126" height="19" rx="5" fill="#eff6ff" />
+            <text x="107" y="286" text-anchor="middle" font-size="10" font-weight="700" fill="#1d4ed8">group:contractors</text>
+
+            <!-- Arrows Users -> Subnet Router -->
+            <path d="M 240 106 C 278 106, 276 168, 308 168" fill="none" stroke="#059669" stroke-width="2.6" marker-end="url(#g-arr)" />
+            <path d="M 240 260 C 278 260, 276 206, 308 206" fill="none" stroke="#2563eb" stroke-width="2.6" marker-end="url(#b-arr)" />
+
+            <!-- Subnet Router -->
+            <rect x="314" y="118" width="194" height="136" rx="14" fill="#eff6ff" stroke="#2563eb" stroke-width="2" />
+            <text x="411" y="148" text-anchor="middle" font-size="14" font-weight="800" fill="#1e3a8a">Subnet Router</text>
+            <text x="411" y="167" text-anchor="middle" font-size="11.2" fill="#334155">1 VM / Server / NAS</text>
+            <text x="411" y="183" text-anchor="middle" font-size="11.2" fill="#334155">running Tailscale</text>
+            <rect x="334" y="196" width="154" height="22" rx="6" fill="#ffffff" stroke="#93c5fd" />
+            <text x="411" y="211" text-anchor="middle" font-size="10.5" font-family="ui-monospace, monospace" font-weight="700" fill="#1d4ed8">192.168.10.0/24</text>
+            <text x="411" y="238" text-anchor="middle" font-size="10" font-weight="700" fill="#1e40af">Enforces ACL Policies</text>
+
+            <!-- Office LAN Box -->
+            <rect x="590" y="26" width="306" height="326" rx="14" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6,4" />
+            <text x="610" y="52" font-size="12.5" font-weight="800" fill="#0f172a">Existing Office LAN (192.168.10.0/24)</text>
+            <text x="610" y="70" font-size="11" fill="#64748b">No Tailscale software needed on these devices</text>
+
+            <!-- Target 1: App Server -->
+            <rect x="612" y="92" width="262" height="66" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+            <text x="628" y="116" font-size="13" font-weight="700" fill="#0f172a">Internal Web App Server</text>
+            <text x="628" y="140" font-size="10.5" font-family="ui-monospace, monospace" fill="#475569">192.168.10.20 :443</text>
+            <rect x="760" y="126" width="102" height="20" rx="5" fill="#ecfdf5" />
+            <text x="811" y="140" text-anchor="middle" font-size="9.5" font-weight="700" fill="#047857">Admin + Contractor</text>
+
+            <!-- Target 2: Finance NAS -->
+            <rect x="612" y="178" width="262" height="66" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+            <text x="628" y="202" font-size="13" font-weight="700" fill="#0f172a">Finance File Server / NAS</text>
+            <text x="628" y="226" font-size="10.5" font-family="ui-monospace, monospace" fill="#475569">192.168.10.50 :445</text>
+            <rect x="772" y="212" width="90" height="20" rx="5" fill="#fff1f2" />
+            <text x="817" y="226" text-anchor="middle" font-size="9.5" font-weight="700" fill="#be123c">Admin Only</text>
+
+            <!-- Target 3: Switches & Printers -->
+            <rect x="612" y="264" width="262" height="66" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+            <text x="628" y="288" font-size="13" font-weight="700" fill="#0f172a">Switches, Cameras &amp; Printers</text>
+            <text x="628" y="312" font-size="10.5" font-family="ui-monospace, monospace" fill="#475569">192.168.10.80–120</text>
+            <rect x="772" y="298" width="90" height="20" rx="5" fill="#fff1f2" />
+            <text x="817" y="312" text-anchor="middle" font-size="9.5" font-weight="700" fill="#be123c">Admin Only</text>
+
+            <!-- Router -> LAN Targets -->
+            <!-- Admin green lines to all 3 -->
+            <path d="M 508 156 C 550 156, 558 116, 606 116" fill="none" stroke="#059669" stroke-width="2.4" marker-end="url(#g-arr)" />
+            <path d="M 508 176 C 550 176, 558 202, 606 202" fill="none" stroke="#059669" stroke-width="2.4" marker-end="url(#g-arr)" />
+            <path d="M 508 192 C 546 192, 554 294, 606 294" fill="none" stroke="#059669" stroke-width="2.4" marker-end="url(#g-arr)" />
+
+            <!-- Contractor blue allowed line ONLY to App Server -->
+            <path d="M 508 208 C 558 208, 560 134, 606 134" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#b-arr)" />
+
+            <!-- Contractor blocked line to Finance NAS -->
+            <path d="M 508 232 C 544 232, 556 232, 604 232" fill="none" stroke="#e11d48" stroke-width="2" stroke-dasharray="4,3" />
+            <circle cx="556" cy="232" r="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.5" />
+            <text x="556" y="236" text-anchor="middle" font-size="11" font-weight="800" fill="#e11d48">✕</text>
+            <text x="556" y="254" text-anchor="middle" font-size="9.5" font-weight="700" fill="#be123c">Blocked</text>
+          </svg>
+        </div>
+        <p class="diagram-caption">
+          A single Subnet Router bridges remote tailnet devices into your existing office LAN without installing agents on printers, switches, or legacy servers—while enforcing strict least-privilege rules per user role.
+        </p>
+      </figure>
+    </section>
+
+    <!-- SECTION 5: INTERACTIVE TRAFFIC SCENARIOS -->
+    <section id="scenarios">
+      <h2>5. Real-World Traffic Scenarios: What Actually Happens?</h2>
+      <p>
+        Select a day-to-day scenario below to see how traffic behaves on a laptop running <strong>Surfshark</strong> versus one running <strong>Tailscale</strong>.
+      </p>
+
+      <div class="scenario-box">
+        <div class="scenario-tabs" role="tablist" aria-label="Traffic comparison scenarios">
+          <button class="scenario-btn" role="tab" aria-selected="true" data-target="sc-web">Browsing the Web / Video Calls</button>
+          <button class="scenario-btn" role="tab" aria-selected="false" data-target="sc-office">Accessing an Office File Server</button>
+          <button class="scenario-btn" role="tab" aria-selected="false" data-target="sc-hotel">Working From Hotel Wi-Fi</button>
+          <button class="scenario-btn" role="tab" aria-selected="false" data-target="sc-firewall">Behind a Strict Corporate Firewall</button>
+        </div>
+
+        <div class="scenario-panel active" id="sc-web" role="tabpanel">
+          <h3 style="margin-top:0;">Scenario: Normal browsing, Teams/Zoom calls, and SaaS apps</h3>
+          <div class="scenario-grid">
+            <div class="scenario-col surf">
+              <h4>Surfshark (Commercial Privacy VPN)</h4>
+              <p>Every packet—including Zoom video, YouTube, and bank logins—is encrypted and detoured through Surfshark’s nearest exit server. Latency can rise, and some websites trigger extra CAPTCHAs because the public IP is shared by thousands of users.</p>
+              <span class="path-pill">Laptop → Surfshark Server → Website</span>
+            </div>
+            <div class="scenario-col ts">
+              <h4>Tailscale (Private Mesh VPN)</h4>
+              <p>Tailscale stays completely out of the way. Because the destination isn’t one of your private devices, traffic goes straight out your local ISP as usual—full speed, zero extra hops, no shared-IP blocks.</p>
+              <span class="path-pill">Laptop → Local ISP → Website</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="scenario-panel" id="sc-office" role="tabpanel">
+          <h3 style="margin-top:0;">Scenario: Opening a large file or RDP/SSH session on an office server</h3>
+          <div class="scenario-grid">
+            <div class="scenario-col surf">
+              <h4>Surfshark (Commercial Privacy VPN)</h4>
+              <p>Not supported out of the box. Your laptop only has a random public Surfshark IP—it still cannot reach your private office network unless you separately expose ports or run a traditional business VPN.</p>
+              <span class="path-pill">Laptop → Surfshark → ✕ Blocked by Office Firewall</span>
+            </div>
+            <div class="scenario-col ts">
+              <h4>Tailscale (Private Mesh VPN)</h4>
+              <p>Tailscale checks your ACL policy and establishes a direct, WireGuard-encrypted peer-to-peer connection straight from your laptop to the office server (or Subnet Router) at full ISP line speed.</p>
+              <span class="path-pill">Laptop ⇄ Direct WireGuard® ⇄ Office Server</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="scenario-panel" id="sc-hotel" role="tabpanel">
+          <h3 style="margin-top:0;">Scenario: Protecting all web traffic on untrusted airport or hotel Wi-Fi</h3>
+          <div class="scenario-grid">
+            <div class="scenario-col surf">
+              <h4>Surfshark (Commercial Privacy VPN)</h4>
+              <p>This is Surfshark’s home turf: turn it on and the hotel Wi-Fi operator sees only an encrypted stream going to Surfshark’s server.</p>
+              <span class="path-pill">Laptop → Encrypted → Surfshark → Internet</span>
+            </div>
+            <div class="scenario-col ts">
+              <h4>Tailscale (With Optional Exit Node Enabled)</h4>
+              <p>Toggle on your company’s <strong>Exit Node</strong> (e.g., your office gateway). All web traffic is encrypted end-to-end back to your office and exits from your own trusted internet connection—giving you hotel Wi-Fi protection without trusting a commercial VPN provider.</p>
+              <span class="path-pill">Laptop → WireGuard® → Office Exit Node → Internet</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="scenario-panel" id="sc-firewall" role="tabpanel">
+          <h3 style="margin-top:0;">Scenario: Connecting from a locked-down guest network that blocks UDP</h3>
+          <div class="scenario-grid">
+            <div class="scenario-col surf">
+              <h4>Surfshark (Commercial Privacy VPN)</h4>
+              <p>May fail on default WireGuard/UDP unless the user manually switches protocols to OpenVPN over TCP 443 or enables obfuscation settings.</p>
+              <span class="path-pill">Manual protocol switch often required</span>
+            </div>
+            <div class="scenario-col ts">
+              <h4>Tailscale (Automatic DERP Fallback)</h4>
+              <p>Automatically detects that direct UDP is blocked and seamlessly falls back to a nearby DERP relay over standard HTTPS (TCP 443). Packets remain end-to-end encrypted with WireGuard the whole time, with zero user intervention.</p>
+              <span class="path-pill">Laptop ⇄ HTTPS/DERP (E2E WireGuard) ⇄ Office</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 6: FAQ -->
+    <section id="faq">
+      <h2>6. Common Questions From Network Administrators</h2>
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>Can Tailscale (the company) see our internal traffic or files?</summary>
+          <div class="faq-body">
+            <p>
+              <strong>No.</strong> Private encryption keys are generated directly on each device and never leave that device. Tailscale’s coordination server only distributes <em>public</em> keys, IP mappings, and policy rules. Even when traffic uses a DERP relay as a fallback, the packets are still encrypted end-to-end with WireGuard, so the relay only sees unreadable ciphertext.
+            </p>
+            <p>
+              For organizations with strict cryptographic verification requirements, Tailscale also offers <strong>Tailnet Lock</strong>, which requires existing trusted devices to cryptographically sign new nodes before they can join—preventing even a compromised coordination server from injecting an unauthorized key.
+            </p>
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>What happens if Tailscale’s control servers experience an outage?</summary>
+          <div class="faq-body">
+            <p>
+              Because the Data Plane runs directly peer-to-peer between your own devices, <strong>existing connections keep working</strong> during a control-plane outage. Your active file transfers, SSH sessions, and server-to-server links continue flowing normally. Only changes—like onboarding a brand-new device, rotating keys, or updating ACL rules—wait until the coordination server is reachable again.
+            </p>
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Does Tailscale slow down our office internet or create a single bottleneck?</summary>
+          <div class="faq-body">
+            <p>
+              <strong>No.</strong> Unlike a traditional hub-and-spoke VPN where every remote worker funnels through one office firewall appliance, Tailscale creates direct mesh links between peers. If an employee connects from home to an AWS or Azure server, traffic goes straight from home to the cloud—never touching your office internet connection. And normal web browsing never enters the tunnel at all.
+            </p>
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Can we run Surfshark and Tailscale at the same time on the same laptop?</summary>
+          <div class="faq-body">
+            <p>
+              Running two VPN clients simultaneously on the same operating system often causes routing conflicts (especially on mobile devices, where iOS and Android only allow one active VPN profile at a time, and on desktop when a commercial VPN’s “kill switch” blocks other virtual interfaces). If your team occasionally needs encrypted public-Wi-Fi browsing alongside private network access, using a <strong>Tailscale Exit Node</strong> (either your own office router or Tailscale’s optional Mullvad integration) solves both cleanly in a single app.
+            </p>
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>How hard is it to roll out and maintain?</summary>
+          <div class="faq-body">
+            <p>
+              Most teams start small in under 30 minutes: install Tailscale on one office server (or Subnet Router) and two admin laptops, sign in with your existing company accounts, and test access to internal resources. There are no firewall rules to rewrite, no static public IP requirements, and no manual certificates to renew every year.
+            </p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    WireGuard® is a registered trademark of Jason A. Donenfeld. Tailscale and Surfshark are trademarks of their respective owners.<br />
+    Technical Architecture Explainer — Prepared for client network teams.
+  </footer>
+
+  <script>
+    (function () {
+      const buttons = document.querySelectorAll('.scenario-btn');
+      const panels = document.querySelectorAll('.scenario-panel');
+
+      buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const targetId = btn.getAttribute('data-target');
+
+          buttons.forEach(function (b) {
+            b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+          });
+
+          panels.forEach(function (p) {
+            if (p.id === targetId) {
+              p.classList.add('active');
+            } else {
+              p.classList.remove('active');
+            }
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
