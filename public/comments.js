@@ -6,6 +6,32 @@
   var CONTAINER_SEL = (scriptEl && scriptEl.getAttribute('data-container')) || 'article.case-body';
   var API_BASE = '/api/comments/' + encodeURIComponent(GUIDE_SLUG);
   var AUTHOR_KEY = 'digify-guides:author';
+  var MODE_KEY = 'digify-guides:comment-mode';
+
+  function loadBool(key, fallback) {
+    try {
+      var v = localStorage.getItem(key);
+      if (v === '1') return true;
+      if (v === '0') return false;
+      return fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function saveBool(key, val) {
+    try {
+      localStorage.setItem(key, val ? '1' : '0');
+    } catch (e) {}
+  }
+
+  function isTouchDevice() {
+    return (
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+      'ontouchstart' in window ||
+      navigator.maxTouchPoints > 0
+    );
+  }
 
   var state = {
     comments: [],
@@ -14,18 +40,26 @@
     activeCommentId: null,
     pinModeFigId: null,
     replyingToId: null,
-    pending: null, // { kind, anchorId, anchorLabel, anchorText, quote, offset, pin }
+    pending: null, // open composer target
+    // Collapsible bottom dock + Comment mode toggle (default OFF for clean native reading/copy/links)
+    commentMode: loadBool(MODE_KEY, false),
+    dockExpanded: false,
+    capturedSelection: null, // live selection captured while Comment mode is ON
+    tapTarget: null, // { el, captured } when tapping a block in Comment mode
   };
 
   var els = {
     railBtn: null,
     railCount: null,
     selBtn: null,
+    dockWrap: null,
     drawerBackdrop: null,
     drawer: null,
     modalBackdrop: null,
     ghostPin: null,
   };
+
+  var selTimer = null;
 
   // ── Utilities ────────────────────────────────────────────────────────
   function djb2(str) {
@@ -87,6 +121,12 @@
     return document.querySelector(CONTAINER_SEL) || document.body;
   }
 
+  function getOpenCount() {
+    return state.comments.filter(function (c) {
+      return !c.archived && !c.resolved;
+    }).length;
+  }
+
   // ── Anchor Assignment (Prose + Tables + Figures) ─────────────────────
   var ANCHOR_SELECTOR = 'p, li, blockquote, h1, h2, h3, h4, summary, figcaption, td, th, .ledger-val';
 
@@ -113,7 +153,7 @@
       tbl.dataset.tableId = tableId;
 
       var bar = el('div', { class: 'dg-tbl-bar', 'data-comments-ui': 'true' }, [
-        el('span', { text: 'Table ' + (tIdx + 1) + ' · Highlight any cell or click a row to comment' }),
+        el('span', { text: 'Table ' + (tIdx + 1) + ' · Comment on cells, rows, or full table' }),
         el('button', {
           type: 'button',
           class: 'dg-mini-btn',
@@ -184,7 +224,6 @@
       var figTitle = titleEl ? titleEl.textContent.trim() : 'Diagram ' + (fIdx + 1);
       fig.dataset.figLabel = figCode + ' · ' + figTitle;
 
-      // Wrap SVG in a relative stage with pin overlay layer
       var svg = fig.querySelector('svg');
       if (svg && !svg.parentElement.classList.contains('dg-fig-stage')) {
         var stage = el('div', { class: 'dg-fig-stage', 'data-fig-stage': figId });
@@ -216,7 +255,6 @@
         });
       }
 
-      // Add Pin + Comment controls to figure header
       var head = fig.querySelector('.fig-head');
       if (head) {
         var actions = el('div', { class: 'dg-fig-actions', 'data-comments-ui': 'true' }, [
@@ -253,17 +291,15 @@
       }
     });
 
-    // 4. Add a quiet inline review hint under hero meta
+    // 4. Quiet inline review hint under hero meta
     var hero = container.querySelector('.case-hero');
     if (hero && !hero.querySelector('.dg-hint-bar')) {
       hero.appendChild(
         el('div', { class: 'dg-hint-bar', 'data-comments-ui': 'true' }, [
-          el('strong', { text: 'Inline review enabled: ' }),
-          'Highlight any text or table cell to comment, click ',
-          el('strong', { text: '+ Pin on diagram' }),
-          ' to drop a marker on any chart, or click ',
-          el('strong', { text: 'Comments' }),
-          ' above to view threads.',
+          el('strong', { text: 'Inline review available: ' }),
+          'Tap the bottom-right ',
+          el('strong', { text: 'Comment' }),
+          ' bubble to toggle Comment mode on (highlight text, tap any paragraph/table cell, or pin directly onto diagrams), or leave it off for normal reading and copying.',
         ])
       );
     }
@@ -278,7 +314,7 @@
     if (btn) btn.classList.add('active');
 
     var banner = el('div', { class: 'dg-pin-banner', 'data-pin-banner': figId, 'data-comments-ui': 'true' }, [
-      el('span', { text: 'PIN MODE: Click anywhere on ' + figCode + ' to place a comment pin (Esc to cancel)' }),
+      el('span', { text: 'PIN MODE: Click or tap anywhere on ' + figCode + ' to drop a comment pin (Esc to cancel)' }),
       el('button', { type: 'button', text: 'Cancel', onClick: exitPinMode }),
     ]);
     var scroll = fig.querySelector('.fig-scroll');
@@ -315,7 +351,7 @@
     }
   }
 
-  // ── Rail Button ──────────────────────────────────────────────────────
+  // ── Top Rail Button ──────────────────────────────────────────────────
   function initRailButton() {
     var railInner = document.querySelector('.rail-inner');
     var printBtn = document.querySelector('.rail-inner .print-btn');
@@ -340,7 +376,215 @@
     }
   }
 
-  // ── Text Selection -> Floating "+ Comment" Button ────────────────────
+  // ── Collapsible Bottom Bubble / Bar ──────────────────────────────────
+  function setCommentMode(on) {
+    state.commentMode = Boolean(on);
+    saveBool(MODE_KEY, state.commentMode);
+    if (!state.commentMode) {
+      clearTapTarget();
+      state.capturedSelection = null;
+      hideSelBtn();
+      exitPinMode();
+    } else {
+      // Immediately check if user already has text selected
+      evaluateSelection();
+    }
+    renderDock();
+  }
+
+  function clearTapTarget() {
+    if (state.tapTarget && state.tapTarget.el) {
+      state.tapTarget.el.removeAttribute('data-tap-selected');
+    }
+    state.tapTarget = null;
+  }
+
+  function renderDock() {
+    if (!els.dockWrap) {
+      els.dockWrap = el('div', { class: 'dg-dock-wrap', 'data-comments-ui': 'true' });
+      document.body.appendChild(els.dockWrap);
+    }
+    els.dockWrap.innerHTML = '';
+
+    var openCount = getOpenCount();
+    var hasActiveTarget = Boolean(state.commentMode && (state.capturedSelection || state.tapTarget));
+    var showExpanded = state.dockExpanded || hasActiveTarget;
+    els.dockWrap.classList.toggle('expanded', showExpanded);
+
+    // Collapsed single bubble
+    if (!showExpanded) {
+      var bubbleKids = [
+        el('span', { class: 'dg-bubble-dot', 'aria-hidden': 'true' }),
+        el('span', { text: state.commentMode ? 'Commenting ON' : 'Comment' }),
+      ];
+      if (openCount > 0) {
+        bubbleKids.push(el('span', { class: 'dg-bubble-badge', text: String(openCount) }));
+      }
+      els.dockWrap.appendChild(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'dg-bubble' + (state.commentMode ? ' mode-on' : ''),
+            'aria-label': 'Open comment controls',
+            onClick: function () {
+              state.dockExpanded = true;
+              renderDock();
+            },
+          },
+          bubbleKids
+        )
+      );
+      return;
+    }
+
+    // Expanded bottom bar
+    var dockKids = [];
+
+    // Contextual action strip when text is selected OR a block is tapped in Comment mode
+    if (state.commentMode && state.capturedSelection) {
+      var cap = state.capturedSelection;
+      dockKids.push(
+        el('div', { class: 'dg-dock-context' }, [
+          el('span', { class: 'dg-dock-snippet', text: '“' + cap.quote + '”' }),
+          el('button', {
+            type: 'button',
+            class: 'dg-dock-cta',
+            text: '+ Comment',
+            onMousedown: function (e) {
+              e.preventDefault();
+            },
+            onClick: function () {
+              var payload = state.capturedSelection;
+              state.capturedSelection = null;
+              hideSelBtn();
+              try {
+                window.getSelection().removeAllRanges();
+              } catch (err) {}
+              renderDock();
+              openComposer(payload);
+            },
+          }),
+          el('button', {
+            type: 'button',
+            class: 'dg-dock-clear',
+            'aria-label': 'Clear selection',
+            text: '×',
+            onClick: function () {
+              state.capturedSelection = null;
+              hideSelBtn();
+              try {
+                window.getSelection().removeAllRanges();
+              } catch (err) {}
+              renderDock();
+            },
+          }),
+        ])
+      );
+    } else if (state.commentMode && state.tapTarget) {
+      var tap = state.tapTarget.captured;
+      dockKids.push(
+        el('div', { class: 'dg-dock-context' }, [
+          el('span', { class: 'dg-dock-snippet', text: tap.anchorLabel ? tap.anchorLabel + ': ' + tap.quote : '“' + tap.quote + '”' }),
+          el('button', {
+            type: 'button',
+            class: 'dg-dock-cta',
+            text: '+ Comment',
+            onClick: function () {
+              var payload = state.tapTarget.captured;
+              clearTapTarget();
+              renderDock();
+              openComposer(payload);
+            },
+          }),
+          el('button', {
+            type: 'button',
+            class: 'dg-dock-clear',
+            'aria-label': 'Clear selected block',
+            text: '×',
+            onClick: function () {
+              clearTapTarget();
+              renderDock();
+            },
+          }),
+        ])
+      );
+    }
+
+    // Main controls row
+    var toggleBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'dg-mode-toggle' + (state.commentMode ? ' on' : ''),
+        'aria-pressed': state.commentMode ? 'true' : 'false',
+        onClick: function () {
+          setCommentMode(!state.commentMode);
+        },
+      },
+      [
+        el('span', { class: 'dg-switch-track', 'aria-hidden': 'true' }, [el('span', { class: 'dg-switch-knob' })]),
+        el('span', { text: state.commentMode ? 'Commenting ON' : 'Commenting OFF' }),
+      ]
+    );
+
+    var threadsBtn = el('button', {
+      type: 'button',
+      class: 'dg-dock-btn',
+      text: 'Threads (' + openCount + ')',
+      onClick: function () {
+        openDrawer();
+      },
+    });
+
+    var pageNoteBtn = el('button', {
+      type: 'button',
+      class: 'dg-dock-btn',
+      text: '+ Note',
+      onClick: function () {
+        openComposer({
+          kind: 'page',
+          anchorId: 'page',
+          anchorLabel: 'General Note',
+          anchorText: '',
+          quote: '',
+          offset: 0,
+          pin: null,
+        });
+      },
+    });
+
+    var collapseBtn = el('button', {
+      type: 'button',
+      class: 'dg-dock-collapse',
+      title: 'Collapse to bubble',
+      'aria-label': 'Collapse comment bar to single bubble',
+      text: '▾',
+      onClick: function () {
+        state.dockExpanded = false;
+        clearTapTarget();
+        state.capturedSelection = null;
+        hideSelBtn();
+        renderDock();
+      },
+    });
+
+    dockKids.push(el('div', { class: 'dg-dock-row' }, [toggleBtn, threadsBtn, pageNoteBtn, collapseBtn]));
+
+    // Subtle one-line mode explanation
+    dockKids.push(
+      el('div', {
+        class: 'dg-dock-tip',
+        text: state.commentMode
+          ? 'Highlight text or tap any paragraph / table cell to comment. Links still open normally.'
+          : 'Reading mode: native highlight, copy, and links work untouched.',
+      })
+    );
+
+    els.dockWrap.appendChild(el('div', { class: 'dg-dock' }, dockKids));
+  }
+
+  // ── Text Selection & Tap-Block Handling (Gated by commentMode) ───────
   function hideSelBtn() {
     if (els.selBtn) {
       els.selBtn.remove();
@@ -359,18 +603,36 @@
     }
   }
 
-  function handleSelectionChange() {
-    if (state.pending || state.pinModeFigId) return;
+  function evaluateSelection() {
+    if (!state.commentMode || state.pending || state.pinModeFigId) {
+      hideSelBtn();
+      if (state.capturedSelection) {
+        state.capturedSelection = null;
+        renderDock();
+      }
+      return;
+    }
+
     var sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
       hideSelBtn();
+      if (state.capturedSelection) {
+        state.capturedSelection = null;
+        renderDock();
+      }
       return;
     }
+
     var quote = sel.toString().trim();
     if (quote.length < 2) {
       hideSelBtn();
+      if (state.capturedSelection) {
+        state.capturedSelection = null;
+        renderDock();
+      }
       return;
     }
+
     var range = sel.getRangeAt(0);
     var common = range.commonAncestorContainer;
     var startEl = common.nodeType === 1 ? common : common.parentElement;
@@ -378,6 +640,7 @@
       hideSelBtn();
       return;
     }
+
     var container = getContainer();
     if (!container.contains(startEl)) {
       hideSelBtn();
@@ -386,7 +649,6 @@
 
     var anchorEl = startEl.closest('[data-anchor]');
     if (!anchorEl) {
-      // Fallback: check startContainer's anchor
       var sc = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
       anchorEl = sc && sc.closest('[data-anchor]');
     }
@@ -409,7 +671,7 @@
       anchorLabel = 'Table cell' + (firstTd ? ' · ' + (firstTd.textContent || '').trim() : '');
     } else if (anchorEl.tagName === 'FIGCAPTION') {
       var fig = anchorEl.closest('figure');
-      anchorLabel = (fig && fig.dataset.figLabel ? fig.dataset.figLabel + ' caption' : 'Figure caption');
+      anchorLabel = fig && fig.dataset.figLabel ? fig.dataset.figLabel + ' caption' : 'Figure caption';
     }
 
     var captured = {
@@ -422,6 +684,17 @@
       pin: null,
     };
 
+    clearTapTarget();
+    state.capturedSelection = captured;
+    renderDock();
+
+    // On touch / iOS devices, keep the button ONLY in the bottom dock so it never collides with Apple's native Copy/Look Up menu.
+    if (isTouchDevice()) {
+      hideSelBtn();
+      return;
+    }
+
+    // On desktop fine-pointer devices, also show the crisp floating "+ Comment" button above the selection
     hideSelBtn();
     var btn = el('button', {
       type: 'button',
@@ -435,9 +708,11 @@
         e.preventDefault();
         e.stopPropagation();
         hideSelBtn();
+        state.capturedSelection = null;
         try {
           window.getSelection().removeAllRanges();
         } catch (err) {}
+        renderDock();
         openComposer(captured);
       },
     });
@@ -447,6 +722,73 @@
     btn.style.top = top + 'px';
     document.body.appendChild(btn);
     els.selBtn = btn;
+  }
+
+  function scheduleSelectionCheck(delayMs) {
+    clearTimeout(selTimer);
+    selTimer = setTimeout(evaluateSelection, delayMs);
+  }
+
+  function handleContainerClick(e) {
+    // Only tap-select blocks when Comment mode is explicitly ON
+    if (!state.commentMode || state.pending || state.pinModeFigId || state.drawerOpen) return;
+
+    // Never hijack links, buttons, controls, summaries, or existing comment marks
+    if (e.target.closest('a, button, summary, input, textarea, select, label, mark.dg-mark, [data-comments-ui]')) {
+      return;
+    }
+
+    // If the user just made a text selection, let selection handling own it
+    var sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim().length >= 2) {
+      return;
+    }
+
+    var anchorEl = e.target.closest('[data-anchor]');
+    if (!anchorEl) {
+      if (state.tapTarget) {
+        clearTapTarget();
+        renderDock();
+      }
+      return;
+    }
+
+    // Toggle off if tapping the same block again
+    if (state.tapTarget && state.tapTarget.el === anchorEl) {
+      clearTapTarget();
+      renderDock();
+      return;
+    }
+
+    clearTapTarget();
+    var fullText = (anchorEl.textContent || '').trim();
+    if (!fullText) return;
+
+    var isCell = anchorEl.tagName === 'TD' || anchorEl.tagName === 'TH';
+    var anchorLabel = '';
+    if (isCell) {
+      var tr = anchorEl.closest('tr');
+      var firstTd = tr && tr.querySelector('td');
+      anchorLabel = 'Table cell' + (firstTd ? ' · ' + (firstTd.textContent || '').trim() : '');
+    } else if (anchorEl.tagName === 'FIGCAPTION') {
+      var fig = anchorEl.closest('figure');
+      anchorLabel = fig && fig.dataset.figLabel ? fig.dataset.figLabel + ' caption' : 'Figure caption';
+    }
+
+    anchorEl.setAttribute('data-tap-selected', 'true');
+    state.tapTarget = {
+      el: anchorEl,
+      captured: {
+        kind: isCell ? 'table-cell' : 'text',
+        anchorId: anchorEl.dataset.anchor,
+        anchorLabel: anchorLabel,
+        anchorText: fullText.slice(0, 280),
+        quote: fullText.slice(0, 140) + (fullText.length > 140 ? '…' : ''),
+        offset: 0,
+        pin: null,
+      },
+    };
+    renderDock();
   }
 
   // ── Rendering Highlights, Pins & Row Badges ──────────────────────────
@@ -468,6 +810,7 @@
 
   function wrapQuoteInElement(elNode, quote, offset, comment) {
     if (!elNode || !quote) return false;
+    var cleanQuote = quote.replace(/…$/, '');
     var walker = document.createTreeWalker(elNode, NodeFilter.SHOW_TEXT, {
       acceptNode: function (n) {
         if (n.parentElement && n.parentElement.closest('[data-comments-ui]')) {
@@ -486,14 +829,14 @@
     }
 
     var idx = -1;
-    if (typeof offset === 'number' && offset >= 0 && full.slice(offset, offset + quote.length) === quote) {
+    if (typeof offset === 'number' && offset >= 0 && full.slice(offset, offset + cleanQuote.length) === cleanQuote) {
       idx = offset;
     } else {
-      idx = full.indexOf(quote);
+      idx = full.indexOf(cleanQuote);
     }
     if (idx === -1) return false;
 
-    var endIdx = idx + quote.length;
+    var endIdx = idx + cleanQuote.length;
     var slices = [];
     nodes.forEach(function (info) {
       if (info.end <= idx || info.start >= endIdx) return;
@@ -502,14 +845,16 @@
       if (e > s) slices.push({ node: info.node, start: s, end: e });
     });
 
-    // Wrap from end to start so offsets stay valid
     for (var i = slices.length - 1; i >= 0; i--) {
       var sl = slices[i];
       var r = document.createRange();
       r.setStart(sl.node, sl.start);
       r.setEnd(sl.node, sl.end);
       var mark = el('mark', {
-        class: 'dg-mark' + (comment.resolved ? ' dg-resolved' : '') + (state.activeCommentId === comment.id ? ' dg-active' : ''),
+        class:
+          'dg-mark' +
+          (comment.resolved ? ' dg-resolved' : '') +
+          (state.activeCommentId === comment.id ? ' dg-active' : ''),
         'data-comment-id': comment.id,
         title: comment.author + ': ' + comment.body.slice(0, 100),
         onClick: function (e) {
@@ -528,17 +873,13 @@
     var visible = state.comments.filter(function (c) {
       return !c.archived;
     });
-    var openCount = visible.filter(function (c) {
-      return !c.resolved;
-    }).length;
+    var openCount = getOpenCount();
 
-    // 1. Update rail count
     if (els.railCount) {
       els.railCount.textContent = String(openCount);
       els.railCount.classList.toggle('zero', openCount === 0);
     }
 
-    // 2. Re-render text & table-cell highlights
     unwrapAllMarks();
     var container = getContainer();
     visible.forEach(function (c) {
@@ -547,7 +888,7 @@
       if (!target && c.anchorText) {
         var all = container.querySelectorAll('[data-anchor]');
         for (var i = 0; i < all.length; i++) {
-          if ((all[i].textContent || '').trim().indexOf(c.quote) !== -1) {
+          if ((all[i].textContent || '').trim().indexOf(c.quote.replace(/…$/, '')) !== -1) {
             target = all[i];
             break;
           }
@@ -556,10 +897,8 @@
       if (target) wrapQuoteInElement(target, c.quote, c.offset, c);
     });
 
-    // 3. Re-render diagram pins & figure counts
     document.querySelectorAll('[data-pin-layer]').forEach(function (layer) {
       var figId = layer.getAttribute('data-pin-layer');
-      // Keep ghost pin if active
       layer.querySelectorAll('.dg-pin:not(.dg-ghost)').forEach(function (p) {
         p.remove();
       });
@@ -598,7 +937,6 @@
       }
     });
 
-    // 4. Update table & row badges
     document.querySelectorAll('[data-tbl-btn]').forEach(function (btn) {
       var tblId = btn.getAttribute('data-tbl-btn');
       var cnt = visible.filter(function (c) {
@@ -616,7 +954,7 @@
       btn.classList.toggle('has-comments', cnt > 0);
     });
 
-    // 5. Refresh drawer if open
+    renderDock();
     if (state.drawerOpen) renderDrawer();
   }
 
@@ -794,7 +1132,16 @@
     }
     modalChildren.push(form);
 
-    var modal = el('div', { class: 'dg-modal', onClick: function (e) { e.stopPropagation(); } }, modalChildren);
+    var modal = el(
+      'div',
+      {
+        class: 'dg-modal',
+        onClick: function (e) {
+          e.stopPropagation();
+        },
+      },
+      modalChildren
+    );
     var backdrop = el(
       'div',
       { class: 'dg-modal-backdrop', 'data-comments-ui': 'true', onClick: closeComposer },
@@ -911,7 +1258,7 @@
           class: 'dg-empty',
           text:
             state.filter === 'open'
-              ? 'No open comments yet. Highlight any text or table cell, click a table row, or click "+ Pin on diagram" on any figure to leave feedback.'
+              ? 'No open comments yet. Turn Comment mode ON from the bottom-right bubble to highlight text or tap any paragraph/table cell, or click "+ Pin on diagram" on any figure.'
               : 'No resolved comments yet.',
         })
       );
@@ -1073,7 +1420,13 @@
     els.drawer = el('aside', { class: 'dg-drawer', 'data-comments-ui': 'true', 'aria-label': 'Comments' }, [
       el('div', { class: 'dg-drawer-head' }, [
         el('h2', { class: 'dg-drawer-title', text: 'Comments (' + openItems.length + ' open)' }),
-        el('button', { type: 'button', class: 'dg-drawer-close', text: '×', 'aria-label': 'Close', onClick: closeDrawer }),
+        el('button', {
+          type: 'button',
+          class: 'dg-drawer-close',
+          text: '×',
+          'aria-label': 'Close',
+          onClick: closeDrawer,
+        }),
       ]),
       el('div', { class: 'dg-drawer-toolbar' }, [
         el('div', { class: 'dg-filter-tabs' }, [
@@ -1139,24 +1492,35 @@
   function boot() {
     initAnchorsAndTargets();
     initRailButton();
+    renderDock();
     fetchComments();
 
-    document.addEventListener('mouseup', function () {
-      setTimeout(handleSelectionChange, 20);
+    // Track iOS handle drags & desktop selection reliably via selectionchange
+    document.addEventListener('selectionchange', function () {
+      if (!state.commentMode) return;
+      scheduleSelectionCheck(160);
     });
+
+    document.addEventListener('mouseup', function () {
+      if (!state.commentMode) return;
+      scheduleSelectionCheck(30);
+    });
+
     document.addEventListener('keyup', function (e) {
       if (e.key === 'Escape') {
         exitPinMode();
         hideSelBtn();
+        clearTapTarget();
         if (state.pending) closeComposer();
         else if (state.drawerOpen) closeDrawer();
+        renderDock();
         return;
       }
-      setTimeout(handleSelectionChange, 20);
+      if (!state.commentMode) return;
+      scheduleSelectionCheck(40);
     });
-    document.addEventListener('touchend', function () {
-      setTimeout(handleSelectionChange, 120);
-    });
+
+    getContainer().addEventListener('click', handleContainerClick);
     window.addEventListener('scroll', hideSelBtn, { passive: true });
   }
 
