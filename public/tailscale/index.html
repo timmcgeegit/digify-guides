@@ -780,6 +780,7 @@
 					<a class="rail-link" href="#architecture">Control vs. Data</a>
 					<a class="rail-link" href="#firewalls">No Open Ports</a>
 					<a class="rail-link" href="#your-network">Office LAN</a>
+					<a class="rail-link" href="#split-tunnel">Split-Tunnel Routing</a>
 					<a class="rail-link" href="#scenarios">Scenarios</a>
 					<a class="rail-link" href="#faq">FAQ</a>
 				</nav>
@@ -800,8 +801,9 @@
 								<li><a href="#architecture">02 · Control vs. data plane</a></li>
 								<li><a href="#firewalls">03 · Zero open firewall ports</a></li>
 								<li><a href="#your-network">04 · Fitting into your LAN</a></li>
-								<li><a href="#scenarios">05 · Traffic scenarios</a></li>
-								<li><a href="#faq">06 · Security &amp; operations FAQ</a></li>
+								<li><a href="#split-tunnel">05 · WireGuard &amp; direct traffic</a></li>
+								<li><a href="#scenarios">06 · Traffic scenarios</a></li>
+								<li><a href="#faq">07 · Security &amp; operations FAQ</a></li>
 							</ul>
 						</div>
 					</nav>
@@ -1463,9 +1465,152 @@
 						</figure>
 					</section>
 
-					<!-- SECTION 5: INTERACTIVE SCENARIOS -->
+					<!-- SECTION 5: SPLIT-TUNNEL ROUTING -->
+					<section id="split-tunnel" class="case-section">
+						<p class="case-label">05 · split-tunnel routing</p>
+						<h2 class="case-h2">Running WireGuard and Regular Connections at the Same Time</h2>
+						<p>
+							A common question from network teams is how a laptop can talk to private company servers over
+							encrypted <a href="/wireguard/">WireGuard</a> while simultaneously making normal,
+							non-WireGuard connections to public websites, video calls, or local printers. The answer is
+							standard <strong>OS-level split-tunnel routing</strong> using longest-prefix match.
+						</p>
+						<p>
+							Rather than replacing your device’s normal network connection, Tailscale runs a
+							<strong>second virtual network interface</strong> alongside your physical Wi-Fi or Ethernet
+							adapter and installs only narrow, targeted routes into your operating system’s routing table:
+						</p>
+
+						<ol class="case-list">
+							<li>
+								<strong>Two network interfaces coexist:</strong> Your physical card (<code>en0</code> /
+								<code>eth0</code>) keeps your normal default internet route (<code>0.0.0.0/0</code>), while
+								Tailscale adds a virtual interface (<code>tailscale0</code> on Linux, <code>utun</code> on
+								macOS/iOS, Wintun on Windows) strictly for private mesh traffic.
+							</li>
+							<li>
+								<strong>Narrow routes, longest-prefix match:</strong> On every outbound packet, your OS
+								kernel checks the routing table for the most specific match. Destinations inside
+								<code>100.64.0.0/10</code> (your tailnet IPs) or an accepted Subnet Router range (such as
+								<code>192.168.10.0/24</code>) match the narrow route and enter <code>tailscale0</code> for
+								WireGuard encryption. Everything else falls through to <code>0.0.0.0/0</code> and leaves
+								directly over Wi-Fi or Ethernet without touching WireGuard.
+							</li>
+							<li>
+								<strong>Split DNS matches the routing:</strong> Tailscale’s MagicDNS intercepts only
+								private <code>*.ts.net</code> names (plus any custom internal domains you configure).
+								Normal public domains continue resolving through your regular ISP or office DNS servers.
+							</li>
+						</ol>
+
+						<figure class="case-figure">
+							<div class="fig-head">
+								<span class="fig-num">FIG 05</span>
+								<span class="fig-title">OS Split-Tunnel Routing · WireGuard &amp; Direct Connections Side by Side</span>
+							</div>
+							<div class="fig-scroll">
+								<svg viewBox="0 0 880 326" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagram showing how the OS routing table splits 100.64.0.0/10 and office LAN subnets into tailscale0 WireGuard while sending 0.0.0.0/0 directly out Wi-Fi or Ethernet">
+									<defs>
+										<marker id="m5-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+											<path d="M 0 1 L 9 5 L 0 9 z" fill="#14161a" />
+										</marker>
+										<marker id="m5-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+											<path d="M 0 1 L 9 5 L 0 9 z" fill="#5a616c" />
+										</marker>
+									</defs>
+
+									<!-- Left: OS Kernel Routing Table -->
+									<rect x="16" y="20" width="328" height="238" fill="#f8f9fa" stroke="#14161a" stroke-width="1.5" />
+									<rect x="16" y="20" width="328" height="32" fill="#14161a" />
+									<text x="180" y="40" text-anchor="middle" class="f-mono" font-size="10.2" font-weight="600" fill="#eff0f2" letter-spacing="0.8">DEVICE OS ROUTING TABLE</text>
+
+									<text x="30" y="72" class="f-mono" font-size="8.8" font-weight="600" fill="#5a616c">DESTINATION CIDR</text>
+									<text x="192" y="72" class="f-mono" font-size="8.8" font-weight="600" fill="#5a616c">INTERFACE</text>
+									<line x1="28" y1="80" x2="332" y2="80" stroke="#14161a" stroke-width="1" />
+
+									<!-- Route 1 -->
+									<rect x="28" y="88" width="304" height="44" fill="#eff0f2" stroke="#14161a" stroke-width="1.2" />
+									<text x="38" y="106" class="f-mono" font-size="9.8" font-weight="600" fill="#14161a">100.64.0.0/10</text>
+									<text x="38" y="122" class="f-mono" font-size="8.4" fill="#5a616c">Tailnet devices</text>
+									<text x="192" y="106" class="f-mono" font-size="9.5" font-weight="600" fill="#a63024">→ tailscale0</text>
+									<text x="192" y="122" class="f-mono" font-size="8.4" fill="#5a616c">WireGuard encrypted</text>
+
+									<!-- Route 2 -->
+									<rect x="28" y="140" width="304" height="44" fill="#eff0f2" stroke="#14161a" stroke-width="1.2" />
+									<text x="38" y="158" class="f-mono" font-size="9.8" font-weight="600" fill="#14161a">192.168.10.0/24</text>
+									<text x="38" y="174" class="f-mono" font-size="8.4" fill="#5a616c">Office Subnet Router</text>
+									<text x="192" y="158" class="f-mono" font-size="9.5" font-weight="600" fill="#a63024">→ tailscale0</text>
+									<text x="192" y="174" class="f-mono" font-size="8.4" fill="#5a616c">WireGuard encrypted</text>
+
+									<!-- Route 3 -->
+									<rect x="28" y="196" width="304" height="48" fill="#f8f9fa" stroke="#c4c8ce" stroke-width="1" />
+									<text x="38" y="216" class="f-mono" font-size="9.8" font-weight="600" fill="#5a616c">0.0.0.0/0 (default)</text>
+									<text x="38" y="232" class="f-mono" font-size="8.4" fill="#5a616c">Everything else</text>
+									<text x="192" y="216" class="f-mono" font-size="9.5" font-weight="600" fill="#14161a">→ en0 / eth0</text>
+									<text x="192" y="232" class="f-mono" font-size="8.4" fill="#5a616c">Direct non-WG path</text>
+
+									<!-- Middle Interfaces -->
+									<rect x="406" y="48" width="184" height="84" fill="#14161a" />
+									<text x="498" y="74" text-anchor="middle" class="f-mono" font-size="10.8" font-weight="600" fill="#eff0f2">tailscale0 / utun</text>
+									<text x="498" y="93" text-anchor="middle" class="f-mono" font-size="9" fill="#c4c8ce">Virtual WireGuard NIC</text>
+									<text x="498" y="113" text-anchor="middle" class="f-mono" font-size="8.6" fill="#eff0f2">MagicDNS · *.ts.net</text>
+
+									<rect x="406" y="166" width="184" height="84" fill="#f8f9fa" stroke="#5a616c" stroke-width="1.3" />
+									<text x="498" y="192" text-anchor="middle" class="f-mono" font-size="10.8" font-weight="600" fill="#14161a">en0 / eth0</text>
+									<text x="498" y="211" text-anchor="middle" class="f-mono" font-size="9" fill="#5a616c">Physical Wi-Fi / LAN</text>
+									<text x="498" y="231" text-anchor="middle" class="f-mono" font-size="8.6" fill="#5a616c">Regular ISP / Router DNS</text>
+
+									<!-- Right Destinations -->
+									<rect x="646" y="48" width="218" height="84" fill="#eff0f2" stroke="#14161a" stroke-width="1.3" />
+									<text x="755" y="74" text-anchor="middle" class="f-mono" font-size="10.2" font-weight="600" fill="#14161a">PRIVATE TAILNET</text>
+									<text x="755" y="94" text-anchor="middle" class="f-mono" font-size="9" fill="#5a616c">Servers · NAS · Cloud VMs</text>
+									<text x="755" y="112" text-anchor="middle" class="f-mono" font-size="8.6" font-weight="600" fill="#a63024">E2E WIREGUARD TUNNEL</text>
+
+									<rect x="646" y="166" width="218" height="84" fill="#f8f9fa" stroke="#c4c8ce" stroke-width="1.2" />
+									<text x="755" y="192" text-anchor="middle" class="f-mono" font-size="10.2" font-weight="600" fill="#14161a">PUBLIC INTERNET &amp; LAN</text>
+									<text x="755" y="212" text-anchor="middle" class="f-mono" font-size="9" fill="#5a616c">Web · Zoom · Local Printers</text>
+									<text x="755" y="230" text-anchor="middle" class="f-mono" font-size="8.6" fill="#5a616c">DIRECT · NO VPN OVERHEAD</text>
+
+									<!-- Routing arrows -->
+									<path d="M 332 110 C 366 110, 370 86, 400 86" fill="none" stroke="#14161a" stroke-width="1.8" marker-end="url(#m5-ink)" />
+									<path d="M 332 162 C 366 162, 370 102, 400 102" fill="none" stroke="#14161a" stroke-width="1.8" marker-end="url(#m5-ink)" />
+									<line x1="332" y1="216" x2="400" y2="216" stroke="#5a616c" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#m5-muted)" />
+
+									<line x1="590" y1="90" x2="640" y2="90" stroke="#14161a" stroke-width="1.8" marker-end="url(#m5-ink)" />
+									<line x1="590" y1="208" x2="640" y2="208" stroke="#5a616c" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#m5-muted)" />
+
+									<!-- Footer note bar -->
+									<rect x="16" y="274" width="848" height="36" fill="#eff0f2" stroke="#c4c8ce" stroke-width="1" />
+									<text x="440" y="296" text-anchor="middle" class="f-mono" font-size="9.2" fill="#14161a">OPTIONAL EXIT NODE: Turning on an Exit Node intentionally overrides 0.0.0.0/0 → tailscale0 so all web traffic tunnels too.</text>
+								</svg>
+							</div>
+							<figcaption>
+								FIG 05 — Because Tailscale claims only narrow IP ranges rather than the default gateway,
+								encrypted WireGuard tunnels and normal direct internet connections run simultaneously inside
+								the same operating system.
+							</figcaption>
+						</figure>
+
+						<div class="case-stamp">
+							<p class="stamp-label">Two Practical Coexistence Details</p>
+							<p>
+								<strong>Non-WireGuard office devices:</strong> A Subnet Router terminates the WireGuard
+								tunnel on its virtual interface and forwards standard IP packets onto local Ethernet/Wi-Fi,
+								so legacy printers, cameras, and servers need zero VPN software.
+							</p>
+							<p>
+								<strong>Tailscale + a standalone WireGuard tunnel (<code>wg0</code>):</strong> On Linux,
+								macOS, and Windows, both can run simultaneously on separate virtual interfaces and UDP ports
+								as long as their routed IP ranges do not overlap. On <strong>iOS and Android</strong>, the
+								OS permits only one active VPN tunnel app at a time. Want a deeper look at the underlying
+								protocol? Read the companion guide: <a href="/wireguard/">How WireGuard Works →</a>
+							</p>
+						</div>
+					</section>
+
+					<!-- SECTION 6: INTERACTIVE SCENARIOS -->
 					<section id="scenarios" class="case-section">
-						<p class="case-label">05 · day-to-day behavior</p>
+						<p class="case-label">06 · day-to-day behavior</p>
 						<h2 class="case-h2">What Actually Happens to Your Traffic</h2>
 						<p>
 							Select a realistic scenario below to compare how packets move on a laptop running
@@ -1574,9 +1719,9 @@
 						</div>
 					</section>
 
-					<!-- SECTION 6: FAQ -->
+					<!-- SECTION 7: FAQ -->
 					<section id="faq" class="case-section">
-						<p class="case-label">06 · security &amp; operations</p>
+						<p class="case-label">07 · security &amp; operations</p>
 						<h2 class="case-h2">Common Questions From Network Administrators</h2>
 
 						<div class="faq-list">
