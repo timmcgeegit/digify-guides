@@ -6,7 +6,7 @@
 		<title>How Tailscale Works — A Network Manager’s Guide</title>
 		<meta
 			name="description"
-			content="A plain-English, illustrated guide explaining how Tailscale works under the hood, how it differs from commercial privacy VPNs like Surfshark, and how it fits into an existing business network."
+			content="A plain-English, illustrated guide explaining how Tailscale works under the hood, how a mesh VPN differs from a consumer VPN like Surfshark, and how it fits into an existing business network."
 		/>
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -755,7 +755,7 @@
 			<div class="rail-inner">
 				<a class="mark" href="/">TECHNICAL BRIEF · TAILSCALE</a>
 				<nav class="rail-nav" aria-label="Quick navigation">
-					<a class="rail-link" href="#two-vpns">vs. Surfshark</a>
+					<a class="rail-link" href="#two-vpns">Mesh vs. Consumer VPN</a>
 					<a class="rail-link" href="#architecture">Control vs. Data</a>
 					<a class="rail-link" href="#firewalls">No Open Ports</a>
 					<a class="rail-link" href="#your-network">Office LAN</a>
@@ -775,7 +775,7 @@
 						<div class="case-toc">
 							<ul>
 								<li><a href="#summary">The short version</a></li>
-								<li><a href="#two-vpns">01 · Tailscale vs. Surfshark</a></li>
+								<li><a href="#two-vpns">01 · Consumer VPN vs. Mesh VPN</a></li>
 								<li><a href="#architecture">02 · Control vs. data plane</a></li>
 								<li><a href="#firewalls">03 · Zero open firewall ports</a></li>
 								<li><a href="#your-network">04 · Fitting into your LAN</a></li>
@@ -790,7 +790,7 @@
 				<article class="case-body">
 					<header class="case-hero">
 						<p class="case-label">network architecture · client explainer</p>
-						<h1 class="case-title">How Tailscale Works<br />(and Why It’s Not Like Surfshark)</h1>
+						<h1 class="case-title">How Tailscale Works</h1>
 						<p class="case-deck">
 							Both products are called “VPNs,” yet they solve completely different problems. Here is a clear,
 							under-the-hood guide for network managers on how Tailscale builds a private peer-to-peer mesh
@@ -806,11 +806,11 @@
 					<!-- INTRO / SHORT VERSION -->
 					<section id="summary" class="case-section intro">
 						<p class="case-lede">
-							A commercial privacy VPN like <strong>Surfshark</strong> hides your browsing from your ISP by
-							routing all of your internet traffic through a third-party server.
-							<strong>Tailscale</strong> does something fundamentally different: it links your company’s own
-							laptops, servers, and offices directly together over encrypted peer-to-peer tunnels, while leaving
-							normal web traffic on your local internet connection.
+							A <strong>consumer VPN</strong> like <strong>Surfshark</strong> hides your browsing from your ISP
+							by routing all of your internet traffic through a third-party server.
+							<strong>Tailscale</strong> is a <strong>mesh VPN</strong>: it links your company’s own laptops,
+							servers, and offices directly together over encrypted peer-to-peer tunnels, while leaving normal
+							web traffic on your local internet connection.
 						</p>
 
 						<div class="ledger" aria-label="Three core properties of Tailscale">
@@ -818,7 +818,7 @@
 								<div class="ledger-key"><span class="num">01</span>peer-to-peer</div>
 								<div class="ledger-val">
 									Devices connect straight to each other over WireGuard® instead of funneling every packet
-									through a central VPN appliance or commercial server.
+									through a central VPN concentrator or third-party server.
 								</div>
 							</div>
 							<div class="ledger-row">
@@ -841,7 +841,7 @@
 					<!-- SECTION 1 -->
 					<section id="two-vpns" class="case-section">
 						<p class="case-label">01 · two meanings of “vpn”</p>
-						<h2 class="case-h2">Commercial Privacy VPN vs. Private Mesh VPN</h2>
+						<h2 class="case-h2">Consumer VPN vs. Mesh VPN</h2>
 						<p>
 							The acronym “VPN” (Virtual Private Network) is overloaded. Historically, businesses ran firewall
 							VPN appliances (Cisco AnyConnect, SonicWall, FortiGate, OpenVPN) so remote staff could reach the
@@ -861,7 +861,7 @@
 								<span>HUB-AND-SPOKE vs. MESH</span>
 							</div>
 							<div class="fig-scroll">
-								<svg viewBox="0 0 880 390" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Comparison diagram of Surfshark full-tunnel commercial VPN versus Tailscale peer-to-peer mesh VPN">
+								<svg viewBox="0 0 880 390" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Comparison diagram of a Surfshark full-tunnel consumer VPN versus a Tailscale peer-to-peer mesh VPN">
 									<defs>
 										<marker id="mk-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
 											<path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#14161a" />
@@ -877,7 +877,7 @@
 									<!-- LEFT PANEL: SURFSHARK -->
 									<rect x="8" y="8" width="420" height="374" fill="#eff0f2" stroke="#c4c8ce" stroke-width="1" />
 									<line x1="8" y1="62" x2="428" y2="62" stroke="#c4c8ce" stroke-width="1" />
-									<text x="24" y="32" class="f-mono" font-size="11.5" font-weight="600" fill="#a63024">COMMERCIAL PRIVACY VPN (E.G., SURFSHARK)</text>
+									<text x="24" y="32" class="f-mono" font-size="11.5" font-weight="600" fill="#a63024">CONSUMER VPN (E.G., SURFSHARK)</text>
 									<text x="24" y="50" class="f-mono" font-size="10" fill="#5a616c">100% of traffic detours through a third-party exit server</text>
 
 									<!-- Left: Your Laptop -->
@@ -913,7 +913,7 @@
 									<!-- Left summary strip -->
 									<line x1="24" y1="318" x2="412" y2="318" stroke="#c4c8ce" stroke-width="1" />
 									<text x="24" y="340" class="f-mono" font-size="9.5" font-weight="600" fill="#14161a">PURPOSE: Mask your IP from ISPs &amp; websites.</text>
-									<text x="24" y="358" class="f-mono" font-size="9.2" fill="#5a616c">Adds a commercial middleman; does not bridge private gear.</text>
+									<text x="24" y="358" class="f-mono" font-size="9.2" fill="#5a616c">Adds a third-party exit hop; does not bridge private gear.</text>
 
 									<!-- RIGHT PANEL: TAILSCALE -->
 									<rect x="452" y="8" width="420" height="374" fill="#eff0f2" stroke="#14161a" stroke-width="1.2" />
@@ -974,8 +974,8 @@
 								<thead>
 									<tr>
 										<th>Dimension</th>
-										<th class="col-stamp">Commercial Privacy VPN (Surfshark)</th>
-										<th class="col-ink">Tailscale (Mesh Overlay VPN)</th>
+										<th class="col-stamp">Consumer VPN (Surfshark)</th>
+										<th class="col-ink">Mesh VPN (Tailscale)</th>
 									</tr>
 								</thead>
 								<tbody>
@@ -986,7 +986,7 @@
 									</tr>
 									<tr>
 										<td>Traffic Path</td>
-										<td><strong>Hub-and-spoke:</strong> 100% of traffic hairpins through a shared commercial server.</td>
+										<td><strong>Hub-and-spoke:</strong> 100% of traffic hairpins through a shared VPN provider server.</td>
 										<td><strong>Peer-to-peer mesh:</strong> Devices talk directly to each other over the shortest path.</td>
 									</tr>
 									<tr>
@@ -1463,7 +1463,7 @@
 								<p class="scenario-heading">Normal web browsing, Teams / Zoom calls, and cloud SaaS apps</p>
 								<div class="scenario-grid">
 									<div class="scenario-col surf">
-										<h4>Surfshark (Commercial Privacy VPN)</h4>
+										<h4>Surfshark (Consumer VPN)</h4>
 										<p>
 											Every packet—including video calls and banking logins—is detoured through Surfshark’s
 											exit server. Latency increases, and sites frequently trigger CAPTCHAs or fraud checks
@@ -1487,7 +1487,7 @@
 								<p class="scenario-heading">Opening a large file share or RDP / SSH session on an office server</p>
 								<div class="scenario-grid">
 									<div class="scenario-col surf">
-										<h4>Surfshark (Commercial Privacy VPN)</h4>
+										<h4>Surfshark (Consumer VPN)</h4>
 										<p>
 											Not supported. Your laptop only receives a shared public IP—it still cannot reach your
 											private office LAN unless you separately expose firewall ports or run a second business
@@ -1510,7 +1510,7 @@
 								<p class="scenario-heading">Protecting all web browsing on untrusted airport or hotel Wi-Fi</p>
 								<div class="scenario-grid">
 									<div class="scenario-col surf">
-										<h4>Surfshark (Commercial Privacy VPN)</h4>
+										<h4>Surfshark (Consumer VPN)</h4>
 										<p>
 											This is Surfshark’s primary use case: the hotel router sees only an encrypted stream
 											headed to Surfshark’s server.
@@ -1533,7 +1533,7 @@
 								<p class="scenario-heading">Connecting from a restrictive guest network that blocks UDP</p>
 								<div class="scenario-grid">
 									<div class="scenario-col surf">
-										<h4>Surfshark (Commercial Privacy VPN)</h4>
+										<h4>Surfshark (Consumer VPN)</h4>
 										<p>
 											Often stalls on default WireGuard / UDP until the user manually switches protocols to
 											OpenVPN over TCP 443 or turns on obfuscation settings.
