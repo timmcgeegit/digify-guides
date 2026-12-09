@@ -1,74 +1,117 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Technical Guides</title>
-  <style>
-    :root {
-      --bg: #f8fafc;
-      --surface: #ffffff;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --muted: #475569;
-      --accent: #2563eb;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.6;
-    }
-    main {
-      max-width: 760px;
-      margin: 64px auto;
-      padding: 0 24px;
-    }
-    h1 {
-      font-size: 2rem;
-      letter-spacing: -0.02em;
-      margin: 0 0 8px;
-    }
-    .sub {
-      color: var(--muted);
-      margin: 0 0 32px;
-    }
-    .card {
-      display: block;
-      text-decoration: none;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 22px 24px;
-      color: inherit;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease;
-    }
-    .card:hover {
-      border-color: var(--accent);
-      box-shadow: 0 6px 20px rgba(37, 99, 235, 0.08);
-    }
-    .card h2 {
-      margin: 0 0 6px;
-      font-size: 1.2rem;
-      color: var(--accent);
-    }
-    .card p {
-      margin: 0;
-      color: var(--muted);
-      font-size: 0.96rem;
-    }
-  </style>
-</head>
-<body>
-  <main>
-    <h1>Technical Guides</h1>
-    <p class="sub">Shareable architecture explainers and practical IT primers.</p>
-    <a class="card" href="/tailscale/">
-      <h2>How Tailscale Works (and Why It’s Not Like Surfshark) →</h2>
-      <p>A visual guide for network managers covering peer-to-peer WireGuard mesh networking, NAT traversal without open firewall ports, Subnet Routers, and how Tailscale differs from commercial privacy VPNs.</p>
-    </a>
-  </main>
-</body>
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Technical Briefs &amp; Guides</title>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap"
+			rel="stylesheet"
+		/>
+		<style>
+			:root {
+				--paper: #eff0f2;
+				--card: #f8f9fa;
+				--ink: #14161a;
+				--muted: #5a616c;
+				--rule: #c4c8ce;
+				--stamp: #a63024;
+				--serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+				--mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+			}
+			* { box-sizing: border-box; }
+			body {
+				margin: 0;
+				background: var(--paper);
+				color: var(--ink);
+				font-family: var(--serif);
+				font-size: 1.1875rem;
+				line-height: 1.62;
+				font-weight: 430;
+				font-optical-sizing: auto;
+			}
+			main {
+				max-width: 52rem;
+				margin: 0 auto;
+				padding: 4rem 1.5rem 5rem;
+			}
+			.eyebrow {
+				font-family: var(--mono);
+				font-size: 0.7rem;
+				font-weight: 500;
+				letter-spacing: 0.08em;
+				text-transform: uppercase;
+				color: var(--muted);
+				margin: 0 0 0.6rem;
+			}
+			header {
+				border-bottom: 2px solid var(--ink);
+				padding-bottom: 1.5rem;
+				margin-bottom: 2.25rem;
+			}
+			h1 {
+				font-weight: 500;
+				font-size: clamp(2rem, 5vw, 3rem);
+				line-height: 1.06;
+				letter-spacing: -0.02em;
+				margin: 0 0 0.6rem;
+			}
+			.sub {
+				color: var(--muted);
+				margin: 0;
+			}
+			.entry {
+				display: block;
+				text-decoration: none;
+				color: inherit;
+				padding: 1.25rem 0;
+				border-bottom: 1px solid var(--rule);
+			}
+			.entry:hover h2 {
+				color: var(--stamp);
+			}
+			.entry-meta {
+				font-family: var(--mono);
+				font-size: 0.7rem;
+				letter-spacing: 0.06em;
+				text-transform: uppercase;
+				color: var(--stamp);
+				margin: 0 0 0.35rem;
+			}
+			.entry h2 {
+				font-weight: 500;
+				font-size: 1.5rem;
+				line-height: 1.2;
+				letter-spacing: -0.01em;
+				margin: 0 0 0.45rem;
+				transition: color 0.12s ease;
+			}
+			.entry p {
+				margin: 0;
+				color: var(--muted);
+				font-size: 1.05rem;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<header>
+				<p class="eyebrow">digify · client library</p>
+				<h1>Technical Briefs &amp; Guides</h1>
+				<p class="sub">Shareable architecture explainers and practical infrastructure primers.</p>
+			</header>
+
+			<a class="entry" href="/tailscale/">
+				<p class="entry-meta">01 · network architecture · ~6 min</p>
+				<h2>How Tailscale Works (and Why It’s Not Like Surfshark) →</h2>
+				<p>
+					An illustrated guide for network managers covering WireGuard peer-to-peer mesh networking,
+					NAT traversal with zero open firewall ports, Subnet Routers, and how Tailscale differs from
+					commercial privacy VPNs.
+				</p>
+			</a>
+		</main>
+	</body>
 </html>
