@@ -1,0 +1,1168 @@
+(function () {
+  'use strict';
+
+  var scriptEl = document.currentScript;
+  var GUIDE_SLUG = (scriptEl && scriptEl.getAttribute('data-guide')) || 'default';
+  var CONTAINER_SEL = (scriptEl && scriptEl.getAttribute('data-container')) || 'article.case-body';
+  var API_BASE = '/api/comments/' + encodeURIComponent(GUIDE_SLUG);
+  var AUTHOR_KEY = 'digify-guides:author';
+
+  var state = {
+    comments: [],
+    filter: 'open', // 'open' | 'resolved'
+    drawerOpen: false,
+    activeCommentId: null,
+    pinModeFigId: null,
+    replyingToId: null,
+    pending: null, // { kind, anchorId, anchorLabel, anchorText, quote, offset, pin }
+  };
+
+  var els = {
+    railBtn: null,
+    railCount: null,
+    selBtn: null,
+    drawerBackdrop: null,
+    drawer: null,
+    modalBackdrop: null,
+    ghostPin: null,
+  };
+
+  // ── Utilities ────────────────────────────────────────────────────────
+  function djb2(str) {
+    var h = 5381;
+    for (var i = 0; i < str.length; i++) {
+      h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+    }
+    return (h >>> 0).toString(36);
+  }
+
+  function loadAuthor() {
+    try {
+      return localStorage.getItem(AUTHOR_KEY) || '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function saveAuthor(name) {
+    try {
+      localStorage.setItem(AUTHOR_KEY, name);
+    } catch (e) {}
+  }
+
+  function relTime(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    var diff = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    if (diff < 60) return 'just now';
+    if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+    if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+    if (diff < 604800) return Math.floor(diff / 86400) + 'd ago';
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        if (k === 'class') node.className = attrs[k];
+        else if (k === 'text') node.textContent = attrs[k];
+        else if (k.indexOf('on') === 0 && typeof attrs[k] === 'function') {
+          node.addEventListener(k.slice(2).toLowerCase(), attrs[k]);
+        } else if (attrs[k] !== null && attrs[k] !== undefined) {
+          node.setAttribute(k, String(attrs[k]));
+        }
+      });
+    }
+    if (children) {
+      (Array.isArray(children) ? children : [children]).forEach(function (ch) {
+        if (ch === null || ch === undefined) return;
+        node.appendChild(typeof ch === 'string' ? document.createTextNode(ch) : ch);
+      });
+    }
+    return node;
+  }
+
+  function getContainer() {
+    return document.querySelector(CONTAINER_SEL) || document.body;
+  }
+
+  // ── Anchor Assignment (Prose + Tables + Figures) ─────────────────────
+  var ANCHOR_SELECTOR = 'p, li, blockquote, h1, h2, h3, h4, summary, figcaption, td, th, .ledger-val';
+
+  function initAnchorsAndTargets() {
+    var container = getContainer();
+    var seen = Object.create(null);
+
+    // 1. Prose & table cell anchors
+    container.querySelectorAll(ANCHOR_SELECTOR).forEach(function (node) {
+      if (node.closest('[data-comments-ui]')) return;
+      if (node.dataset.anchor) return;
+      var txt = (node.textContent || '').trim();
+      if (!txt) return;
+      var base = djb2(txt.slice(0, 80));
+      seen[base] = (seen[base] || 0) + 1;
+      node.dataset.anchor = seen[base] > 1 ? base + '-' + seen[base] : base;
+    });
+
+    // 2. Tables & table rows
+    container.querySelectorAll('.tbl-wrap').forEach(function (wrap, tIdx) {
+      var tbl = wrap.querySelector('table');
+      if (!tbl || tbl.dataset.tableId) return;
+      var tableId = 'tbl-' + (tIdx + 1);
+      tbl.dataset.tableId = tableId;
+
+      var bar = el('div', { class: 'dg-tbl-bar', 'data-comments-ui': 'true' }, [
+        el('span', { text: 'Table ' + (tIdx + 1) + ' · Highlight any cell or click a row to comment' }),
+        el('button', {
+          type: 'button',
+          class: 'dg-mini-btn',
+          'data-tbl-btn': tableId,
+          text: '+ Comment on table',
+          onClick: function () {
+            openComposer({
+              kind: 'table',
+              anchorId: tableId,
+              anchorLabel: 'Table ' + (tIdx + 1),
+              anchorText: '',
+              quote: 'Table ' + (tIdx + 1) + ' comparison',
+              offset: 0,
+              pin: null,
+            });
+          },
+        }),
+      ]);
+      wrap.parentNode.insertBefore(bar, wrap);
+
+      tbl.querySelectorAll('tbody tr').forEach(function (tr, rIdx) {
+        var firstCell = tr.querySelector('td');
+        var rowLabel = firstCell ? (firstCell.textContent || '').trim() : 'Row ' + (rIdx + 1);
+        var rowId = tableId + '-row-' + (rIdx + 1);
+        tr.dataset.rowId = rowId;
+        tr.classList.add('dg-row-commentable');
+        var lastCell = tr.querySelector('td:last-child');
+        if (lastCell) {
+          var btn = el('button', {
+            type: 'button',
+            class: 'dg-row-btn',
+            'data-row-btn': rowId,
+            'data-comments-ui': 'true',
+            title: 'Comment on "' + rowLabel + '" row',
+            text: '+',
+            onClick: function (e) {
+              e.stopPropagation();
+              var existing = activeCommentsForAnchor(rowId);
+              if (existing.length > 0 && !e.shiftKey) {
+                openDrawer(existing[0].id);
+                return;
+              }
+              openComposer({
+                kind: 'table-row',
+                anchorId: rowId,
+                anchorLabel: 'Table · ' + rowLabel,
+                anchorText: rowLabel,
+                quote: 'Table row: ' + rowLabel,
+                offset: 0,
+                pin: null,
+              });
+            },
+          });
+          lastCell.appendChild(btn);
+        }
+      });
+    });
+
+    // 3. Figures & SVG diagrams (pin overlay + controls)
+    container.querySelectorAll('figure.case-figure').forEach(function (fig, fIdx) {
+      if (fig.dataset.figId) return;
+      var figId = 'fig-' + (fIdx + 1);
+      fig.dataset.figId = figId;
+
+      var numEl = fig.querySelector('.fig-num');
+      var titleEl = fig.querySelector('.fig-title');
+      var figCode = numEl ? numEl.textContent.trim() : 'FIG 0' + (fIdx + 1);
+      var figTitle = titleEl ? titleEl.textContent.trim() : 'Diagram ' + (fIdx + 1);
+      fig.dataset.figLabel = figCode + ' · ' + figTitle;
+
+      // Wrap SVG in a relative stage with pin overlay layer
+      var svg = fig.querySelector('svg');
+      if (svg && !svg.parentElement.classList.contains('dg-fig-stage')) {
+        var stage = el('div', { class: 'dg-fig-stage', 'data-fig-stage': figId });
+        svg.parentNode.insertBefore(stage, svg);
+        stage.appendChild(svg);
+        var pinLayer = el('div', { class: 'dg-pin-layer', 'data-pin-layer': figId });
+        stage.appendChild(pinLayer);
+
+        stage.addEventListener('click', function (e) {
+          if (state.pinModeFigId !== figId) return;
+          if (e.target.closest('.dg-pin')) return;
+          var rect = svg.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          var xPct = Math.max(2, Math.min(98, ((e.clientX - rect.left) / rect.width) * 100));
+          var yPct = Math.max(2, Math.min(98, ((e.clientY - rect.top) / rect.height) * 100));
+          xPct = Math.round(xPct * 10) / 10;
+          yPct = Math.round(yPct * 10) / 10;
+          showGhostPin(pinLayer, xPct, yPct);
+          exitPinMode();
+          openComposer({
+            kind: 'diagram-pin',
+            anchorId: figId,
+            anchorLabel: figCode + ' — ' + figTitle,
+            anchorText: figTitle,
+            quote: figCode + ' (' + figTitle + ')',
+            offset: 0,
+            pin: { xPct: xPct, yPct: yPct },
+          });
+        });
+      }
+
+      // Add Pin + Comment controls to figure header
+      var head = fig.querySelector('.fig-head');
+      if (head) {
+        var actions = el('div', { class: 'dg-fig-actions', 'data-comments-ui': 'true' }, [
+          el('button', {
+            type: 'button',
+            class: 'dg-mini-btn',
+            'data-pin-toggle': figId,
+            text: '+ Pin on diagram',
+            onClick: function () {
+              if (state.pinModeFigId === figId) exitPinMode();
+              else enterPinMode(figId, fig, figCode);
+            },
+          }),
+          el('button', {
+            type: 'button',
+            class: 'dg-mini-btn',
+            'data-fig-btn': figId,
+            text: '+ Comment',
+            onClick: function () {
+              exitPinMode();
+              openComposer({
+                kind: 'diagram',
+                anchorId: figId,
+                anchorLabel: figCode + ' — ' + figTitle,
+                anchorText: figTitle,
+                quote: figCode + ': ' + figTitle,
+                offset: 0,
+                pin: null,
+              });
+            },
+          }),
+        ]);
+        head.appendChild(actions);
+      }
+    });
+
+    // 4. Add a quiet inline review hint under hero meta
+    var hero = container.querySelector('.case-hero');
+    if (hero && !hero.querySelector('.dg-hint-bar')) {
+      hero.appendChild(
+        el('div', { class: 'dg-hint-bar', 'data-comments-ui': 'true' }, [
+          el('strong', { text: 'Inline review enabled: ' }),
+          'Highlight any text or table cell to comment, click ',
+          el('strong', { text: '+ Pin on diagram' }),
+          ' to drop a marker on any chart, or click ',
+          el('strong', { text: 'Comments' }),
+          ' above to view threads.',
+        ])
+      );
+    }
+  }
+
+  function enterPinMode(figId, fig, figCode) {
+    exitPinMode();
+    state.pinModeFigId = figId;
+    var stage = fig.querySelector('[data-fig-stage="' + figId + '"]');
+    if (stage) stage.classList.add('pin-mode');
+    var btn = fig.querySelector('[data-pin-toggle="' + figId + '"]');
+    if (btn) btn.classList.add('active');
+
+    var banner = el('div', { class: 'dg-pin-banner', 'data-pin-banner': figId, 'data-comments-ui': 'true' }, [
+      el('span', { text: 'PIN MODE: Click anywhere on ' + figCode + ' to place a comment pin (Esc to cancel)' }),
+      el('button', { type: 'button', text: 'Cancel', onClick: exitPinMode }),
+    ]);
+    var scroll = fig.querySelector('.fig-scroll');
+    if (scroll) fig.insertBefore(banner, scroll);
+  }
+
+  function exitPinMode() {
+    if (!state.pinModeFigId) return;
+    document.querySelectorAll('.dg-fig-stage.pin-mode').forEach(function (s) {
+      s.classList.remove('pin-mode');
+    });
+    document.querySelectorAll('[data-pin-toggle].active').forEach(function (b) {
+      b.classList.remove('active');
+    });
+    document.querySelectorAll('[data-pin-banner]').forEach(function (b) {
+      b.remove();
+    });
+    state.pinModeFigId = null;
+  }
+
+  function showGhostPin(pinLayer, xPct, yPct) {
+    clearGhostPin();
+    var ghost = el('span', { class: 'dg-pin dg-ghost', text: '+' });
+    ghost.style.left = xPct + '%';
+    ghost.style.top = yPct + '%';
+    pinLayer.appendChild(ghost);
+    els.ghostPin = ghost;
+  }
+
+  function clearGhostPin() {
+    if (els.ghostPin) {
+      els.ghostPin.remove();
+      els.ghostPin = null;
+    }
+  }
+
+  // ── Rail Button ──────────────────────────────────────────────────────
+  function initRailButton() {
+    var railInner = document.querySelector('.rail-inner');
+    var printBtn = document.querySelector('.rail-inner .print-btn');
+    els.railCount = el('span', { class: 'dg-rail-count zero', text: '0' });
+    els.railBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'dg-rail-btn',
+        'data-comments-ui': 'true',
+        onClick: function () {
+          if (state.drawerOpen) closeDrawer();
+          else openDrawer();
+        },
+      },
+      ['Comments ', els.railCount]
+    );
+    if (railInner && printBtn) {
+      railInner.insertBefore(els.railBtn, printBtn);
+    } else if (railInner) {
+      railInner.appendChild(els.railBtn);
+    }
+  }
+
+  // ── Text Selection -> Floating "+ Comment" Button ────────────────────
+  function hideSelBtn() {
+    if (els.selBtn) {
+      els.selBtn.remove();
+      els.selBtn = null;
+    }
+  }
+
+  function computeOffsetInAnchor(anchorEl, range) {
+    try {
+      var pre = document.createRange();
+      pre.selectNodeContents(anchorEl);
+      pre.setEnd(range.startContainer, range.startOffset);
+      return pre.toString().length;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function handleSelectionChange() {
+    if (state.pending || state.pinModeFigId) return;
+    var sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      hideSelBtn();
+      return;
+    }
+    var quote = sel.toString().trim();
+    if (quote.length < 2) {
+      hideSelBtn();
+      return;
+    }
+    var range = sel.getRangeAt(0);
+    var common = range.commonAncestorContainer;
+    var startEl = common.nodeType === 1 ? common : common.parentElement;
+    if (!startEl || startEl.closest('[data-comments-ui]')) {
+      hideSelBtn();
+      return;
+    }
+    var container = getContainer();
+    if (!container.contains(startEl)) {
+      hideSelBtn();
+      return;
+    }
+
+    var anchorEl = startEl.closest('[data-anchor]');
+    if (!anchorEl) {
+      // Fallback: check startContainer's anchor
+      var sc = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+      anchorEl = sc && sc.closest('[data-anchor]');
+    }
+    if (!anchorEl) {
+      hideSelBtn();
+      return;
+    }
+
+    var rect = range.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+      hideSelBtn();
+      return;
+    }
+
+    var isCell = anchorEl.tagName === 'TD' || anchorEl.tagName === 'TH';
+    var anchorLabel = '';
+    if (isCell) {
+      var tr = anchorEl.closest('tr');
+      var firstTd = tr && tr.querySelector('td');
+      anchorLabel = 'Table cell' + (firstTd ? ' · ' + (firstTd.textContent || '').trim() : '');
+    } else if (anchorEl.tagName === 'FIGCAPTION') {
+      var fig = anchorEl.closest('figure');
+      anchorLabel = (fig && fig.dataset.figLabel ? fig.dataset.figLabel + ' caption' : 'Figure caption');
+    }
+
+    var captured = {
+      kind: isCell ? 'table-cell' : 'text',
+      anchorId: anchorEl.dataset.anchor,
+      anchorLabel: anchorLabel,
+      anchorText: (anchorEl.textContent || '').trim().slice(0, 280),
+      quote: quote.slice(0, 500),
+      offset: computeOffsetInAnchor(anchorEl, range),
+      pin: null,
+    };
+
+    hideSelBtn();
+    var btn = el('button', {
+      type: 'button',
+      class: 'dg-sel-btn',
+      'data-comments-ui': 'true',
+      text: '+ Comment',
+      onMousedown: function (e) {
+        e.preventDefault();
+      },
+      onClick: function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        hideSelBtn();
+        try {
+          window.getSelection().removeAllRanges();
+        } catch (err) {}
+        openComposer(captured);
+      },
+    });
+    var left = Math.max(70, Math.min(window.innerWidth - 70, rect.left + rect.width / 2));
+    var top = Math.max(46, rect.top - 8);
+    btn.style.left = left + 'px';
+    btn.style.top = top + 'px';
+    document.body.appendChild(btn);
+    els.selBtn = btn;
+  }
+
+  // ── Rendering Highlights, Pins & Row Badges ──────────────────────────
+  function activeCommentsForAnchor(anchorId) {
+    return state.comments.filter(function (c) {
+      return !c.archived && c.anchorId === anchorId;
+    });
+  }
+
+  function unwrapAllMarks() {
+    document.querySelectorAll('mark.dg-mark').forEach(function (mark) {
+      var parent = mark.parentNode;
+      if (!parent) return;
+      while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+      parent.removeChild(mark);
+      parent.normalize();
+    });
+  }
+
+  function wrapQuoteInElement(elNode, quote, offset, comment) {
+    if (!elNode || !quote) return false;
+    var walker = document.createTreeWalker(elNode, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        if (n.parentElement && n.parentElement.closest('[data-comments-ui]')) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+
+    var nodes = [];
+    var full = '';
+    var cur;
+    while ((cur = walker.nextNode())) {
+      nodes.push({ node: cur, start: full.length, end: full.length + cur.nodeValue.length });
+      full += cur.nodeValue;
+    }
+
+    var idx = -1;
+    if (typeof offset === 'number' && offset >= 0 && full.slice(offset, offset + quote.length) === quote) {
+      idx = offset;
+    } else {
+      idx = full.indexOf(quote);
+    }
+    if (idx === -1) return false;
+
+    var endIdx = idx + quote.length;
+    var slices = [];
+    nodes.forEach(function (info) {
+      if (info.end <= idx || info.start >= endIdx) return;
+      var s = Math.max(0, idx - info.start);
+      var e = Math.min(info.node.nodeValue.length, endIdx - info.start);
+      if (e > s) slices.push({ node: info.node, start: s, end: e });
+    });
+
+    // Wrap from end to start so offsets stay valid
+    for (var i = slices.length - 1; i >= 0; i--) {
+      var sl = slices[i];
+      var r = document.createRange();
+      r.setStart(sl.node, sl.start);
+      r.setEnd(sl.node, sl.end);
+      var mark = el('mark', {
+        class: 'dg-mark' + (comment.resolved ? ' dg-resolved' : '') + (state.activeCommentId === comment.id ? ' dg-active' : ''),
+        'data-comment-id': comment.id,
+        title: comment.author + ': ' + comment.body.slice(0, 100),
+        onClick: function (e) {
+          e.stopPropagation();
+          openDrawer(comment.id);
+        },
+      });
+      try {
+        r.surroundContents(mark);
+      } catch (err) {}
+    }
+    return true;
+  }
+
+  function renderAnnotations() {
+    var visible = state.comments.filter(function (c) {
+      return !c.archived;
+    });
+    var openCount = visible.filter(function (c) {
+      return !c.resolved;
+    }).length;
+
+    // 1. Update rail count
+    if (els.railCount) {
+      els.railCount.textContent = String(openCount);
+      els.railCount.classList.toggle('zero', openCount === 0);
+    }
+
+    // 2. Re-render text & table-cell highlights
+    unwrapAllMarks();
+    var container = getContainer();
+    visible.forEach(function (c) {
+      if (c.kind !== 'text' && c.kind !== 'table-cell') return;
+      var target = container.querySelector('[data-anchor="' + CSS.escape(c.anchorId) + '"]');
+      if (!target && c.anchorText) {
+        var all = container.querySelectorAll('[data-anchor]');
+        for (var i = 0; i < all.length; i++) {
+          if ((all[i].textContent || '').trim().indexOf(c.quote) !== -1) {
+            target = all[i];
+            break;
+          }
+        }
+      }
+      if (target) wrapQuoteInElement(target, c.quote, c.offset, c);
+    });
+
+    // 3. Re-render diagram pins & figure counts
+    document.querySelectorAll('[data-pin-layer]').forEach(function (layer) {
+      var figId = layer.getAttribute('data-pin-layer');
+      // Keep ghost pin if active
+      layer.querySelectorAll('.dg-pin:not(.dg-ghost)').forEach(function (p) {
+        p.remove();
+      });
+
+      var pins = visible.filter(function (c) {
+        return c.kind === 'diagram-pin' && c.anchorId === figId && c.pin;
+      });
+      pins.forEach(function (c, idx) {
+        var pinNum = idx + 1;
+        c._pinNumber = pinNum;
+        var btn = el('button', {
+          type: 'button',
+          class:
+            'dg-pin' +
+            (c.resolved ? ' dg-resolved' : '') +
+            (state.activeCommentId === c.id ? ' dg-active' : ''),
+          'data-pin-comment': c.id,
+          text: String(pinNum),
+          title: '#' + pinNum + ' · ' + c.author + ': ' + c.body.slice(0, 120),
+          onClick: function (e) {
+            e.stopPropagation();
+            openDrawer(c.id);
+          },
+        });
+        btn.style.left = c.pin.xPct + '%';
+        btn.style.top = c.pin.yPct + '%';
+        layer.appendChild(btn);
+      });
+
+      var figOpen = visible.filter(function (c) {
+        return (c.kind === 'diagram' || c.kind === 'diagram-pin') && c.anchorId === figId && !c.resolved;
+      }).length;
+      var figBtn = document.querySelector('[data-fig-btn="' + figId + '"]');
+      if (figBtn) {
+        figBtn.textContent = figOpen > 0 ? '+ Comment (' + figOpen + ')' : '+ Comment';
+      }
+    });
+
+    // 4. Update table & row badges
+    document.querySelectorAll('[data-tbl-btn]').forEach(function (btn) {
+      var tblId = btn.getAttribute('data-tbl-btn');
+      var cnt = visible.filter(function (c) {
+        return c.kind === 'table' && c.anchorId === tblId && !c.resolved;
+      }).length;
+      btn.textContent = cnt > 0 ? '+ Comment on table (' + cnt + ')' : '+ Comment on table';
+    });
+
+    document.querySelectorAll('[data-row-btn]').forEach(function (btn) {
+      var rowId = btn.getAttribute('data-row-btn');
+      var cnt = visible.filter(function (c) {
+        return c.kind === 'table-row' && c.anchorId === rowId && !c.resolved;
+      }).length;
+      btn.textContent = cnt > 0 ? String(cnt) : '+';
+      btn.classList.toggle('has-comments', cnt > 0);
+    });
+
+    // 5. Refresh drawer if open
+    if (state.drawerOpen) renderDrawer();
+  }
+
+  // ── Jump from Drawer Card -> Page Target ─────────────────────────────
+  function pulseElement(node) {
+    if (!node) return;
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    node.classList.add('dg-pulse');
+    setTimeout(function () {
+      node.classList.remove('dg-pulse');
+    }, 1800);
+  }
+
+  function focusCommentTarget(c) {
+    state.activeCommentId = c.id;
+    renderAnnotations();
+
+    if (c.kind === 'diagram-pin') {
+      var pin = document.querySelector('[data-pin-comment="' + CSS.escape(c.id) + '"]');
+      var fig = document.querySelector('figure[data-fig-id="' + CSS.escape(c.anchorId) + '"]');
+      if (fig) fig.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (pin) {
+        pin.classList.add('dg-active');
+        setTimeout(function () {
+          if (state.activeCommentId !== c.id) pin.classList.remove('dg-active');
+        }, 2000);
+      }
+    } else if (c.kind === 'diagram') {
+      pulseElement(document.querySelector('figure[data-fig-id="' + CSS.escape(c.anchorId) + '"]'));
+    } else if (c.kind === 'table') {
+      pulseElement(document.querySelector('table[data-table-id="' + CSS.escape(c.anchorId) + '"]'));
+    } else if (c.kind === 'table-row') {
+      pulseElement(document.querySelector('tr[data-row-id="' + CSS.escape(c.anchorId) + '"]'));
+    } else if (c.kind === 'text' || c.kind === 'table-cell') {
+      var mark = document.querySelector('mark[data-comment-id="' + CSS.escape(c.id) + '"]');
+      if (mark) {
+        mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        pulseElement(document.querySelector('[data-anchor="' + CSS.escape(c.anchorId) + '"]'));
+      }
+    }
+  }
+
+  // ── Composer Modal ───────────────────────────────────────────────────
+  function closeComposer() {
+    state.pending = null;
+    clearGhostPin();
+    if (els.modalBackdrop) {
+      els.modalBackdrop.remove();
+      els.modalBackdrop = null;
+    }
+  }
+
+  function kindBadgeText(kind, label, pinNum) {
+    if (kind === 'diagram-pin') return (label || 'Diagram') + (pinNum ? ' · PIN #' + pinNum : ' · PIN');
+    if (kind === 'diagram') return label || 'DIAGRAM';
+    if (kind === 'table-row') return label || 'TABLE ROW';
+    if (kind === 'table-cell') return label || 'TABLE CELL';
+    if (kind === 'table') return label || 'TABLE';
+    if (kind === 'page') return 'GENERAL NOTE';
+    return label || 'INLINE TEXT';
+  }
+
+  function openComposer(pending) {
+    closeComposer();
+    state.pending = pending;
+
+    var nameInput = el('input', {
+      type: 'text',
+      class: 'dg-input',
+      placeholder: 'Your name',
+      value: loadAuthor(),
+      maxlength: '80',
+    });
+    var bodyInput = el('textarea', {
+      class: 'dg-textarea',
+      placeholder: 'Write your question or feedback…',
+      maxlength: '4000',
+    });
+    var errEl = el('p', { class: 'dg-error', text: '' });
+    errEl.style.display = 'none';
+
+    var submitBtn = el('button', { type: 'submit', class: 'dg-btn-primary', text: 'Post comment' });
+
+    function doSubmit(e) {
+      if (e) e.preventDefault();
+      var author = nameInput.value.trim();
+      var body = bodyInput.value.trim();
+      if (!author) {
+        errEl.textContent = 'Please enter your name.';
+        errEl.style.display = 'block';
+        nameInput.focus();
+        return;
+      }
+      if (!body) {
+        errEl.textContent = 'Please enter a comment.';
+        errEl.style.display = 'block';
+        bodyInput.focus();
+        return;
+      }
+      saveAuthor(author);
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Saving…';
+      errEl.style.display = 'none';
+
+      fetch(API_BASE, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: pending.kind,
+          author: author,
+          body: body,
+          quote: pending.quote || '',
+          anchorId: pending.anchorId || '',
+          anchorLabel: pending.anchorLabel || '',
+          anchorText: pending.anchorText || '',
+          offset: pending.offset || 0,
+          pin: pending.pin || null,
+        }),
+      })
+        .then(function (r) {
+          return r.json().then(function (d) {
+            return { ok: r.ok, data: d };
+          });
+        })
+        .then(function (res) {
+          if (!res.ok) throw new Error((res.data && res.data.error) || 'Failed to save comment');
+          state.comments.push(res.data.comment);
+          var newId = res.data.comment.id;
+          closeComposer();
+          state.filter = 'open';
+          renderAnnotations();
+          openDrawer(newId);
+        })
+        .catch(function (err) {
+          errEl.textContent = err.message || 'Could not save comment.';
+          errEl.style.display = 'block';
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Post comment';
+        });
+    }
+
+    bodyInput.addEventListener('keydown', function (e) {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') doSubmit(e);
+    });
+
+    var form = el('form', { onSubmit: doSubmit }, [
+      el('label', { class: 'dg-field' }, [
+        el('span', { class: 'dg-field-label', text: 'Your name' }),
+        nameInput,
+      ]),
+      el('label', { class: 'dg-field' }, [
+        el('span', { class: 'dg-field-label', text: 'Comment' }),
+        bodyInput,
+      ]),
+      errEl,
+      el('div', { class: 'dg-modal-actions' }, [
+        el('button', { type: 'button', class: 'dg-btn-secondary', text: 'Cancel', onClick: closeComposer }),
+        submitBtn,
+      ]),
+    ]);
+
+    var contextText = pending.quote || pending.anchorLabel || '';
+    var modalChildren = [
+      el('p', { class: 'dg-modal-eyebrow', text: kindBadgeText(pending.kind, pending.anchorLabel) }),
+      el('h3', { class: 'dg-modal-title', text: 'Add a comment' }),
+    ];
+    if (contextText) {
+      modalChildren.push(
+        el('div', {
+          class: 'dg-modal-context',
+          text: pending.kind === 'text' || pending.kind === 'table-cell' ? '“' + contextText + '”' : contextText,
+        })
+      );
+    }
+    modalChildren.push(form);
+
+    var modal = el('div', { class: 'dg-modal', onClick: function (e) { e.stopPropagation(); } }, modalChildren);
+    var backdrop = el(
+      'div',
+      { class: 'dg-modal-backdrop', 'data-comments-ui': 'true', onClick: closeComposer },
+      modal
+    );
+    document.body.appendChild(backdrop);
+    els.modalBackdrop = backdrop;
+
+    if (nameInput.value.trim()) bodyInput.focus();
+    else nameInput.focus();
+  }
+
+  // ── Slide-Over Drawer ────────────────────────────────────────────────
+  function openDrawer(focusId) {
+    state.drawerOpen = true;
+    if (focusId) {
+      state.activeCommentId = focusId;
+      var target = state.comments.find(function (c) {
+        return c.id === focusId;
+      });
+      if (target) state.filter = target.resolved ? 'resolved' : 'open';
+    }
+    renderDrawer();
+    if (focusId) {
+      var card = document.querySelector('[data-drawer-card="' + CSS.escape(focusId) + '"]');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
+  function closeDrawer() {
+    state.drawerOpen = false;
+    state.activeCommentId = null;
+    state.replyingToId = null;
+    if (els.drawerBackdrop) {
+      els.drawerBackdrop.remove();
+      els.drawerBackdrop = null;
+    }
+    if (els.drawer) {
+      els.drawer.remove();
+      els.drawer = null;
+    }
+    renderAnnotations();
+  }
+
+  function patchComment(id, bodyObj) {
+    return fetch(API_BASE + '/' + encodeURIComponent(id), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bodyObj),
+    })
+      .then(function (r) {
+        return r.json().then(function (d) {
+          return { ok: r.ok, data: d };
+        });
+      })
+      .then(function (res) {
+        if (!res.ok) throw new Error((res.data && res.data.error) || 'Update failed');
+        var idx = state.comments.findIndex(function (c) {
+          return c.id === id;
+        });
+        if (idx !== -1) state.comments[idx] = res.data.comment;
+        renderAnnotations();
+      });
+  }
+
+  function copyCommentsAsMarkdown(btn) {
+    var open = state.comments.filter(function (c) {
+      return !c.archived && !c.resolved;
+    });
+    var lines = ['# Comments on ' + GUIDE_SLUG, ''];
+    if (open.length === 0) {
+      lines.push('_No open comments._');
+    } else {
+      open.forEach(function (c, i) {
+        var tag = kindBadgeText(c.kind, c.anchorLabel, c._pinNumber);
+        lines.push('## ' + (i + 1) + '. [' + tag + '] ' + c.author + ' (' + c.createdAt.slice(0, 10) + ')');
+        if (c.quote) lines.push('> ' + c.quote);
+        if (c.pin) lines.push('_Diagram pin: x=' + c.pin.xPct + '%, y=' + c.pin.yPct + '%_');
+        lines.push('', c.body, '');
+        (c.replies || []).forEach(function (r) {
+          lines.push('- **' + r.by + ':** ' + r.body);
+        });
+        if (c.replies && c.replies.length) lines.push('');
+      });
+    }
+    navigator.clipboard.writeText(lines.join('\n')).then(function () {
+      var orig = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(function () {
+        btn.textContent = orig;
+      }, 1500);
+    });
+  }
+
+  function renderDrawer() {
+    if (els.drawerBackdrop) els.drawerBackdrop.remove();
+    if (els.drawer) els.drawer.remove();
+
+    var active = state.comments.filter(function (c) {
+      return !c.archived;
+    });
+    var openItems = active.filter(function (c) {
+      return !c.resolved;
+    });
+    var resolvedItems = active.filter(function (c) {
+      return c.resolved;
+    });
+    var shown = state.filter === 'resolved' ? resolvedItems : openItems;
+
+    var listNodes = [];
+    if (shown.length === 0) {
+      listNodes.push(
+        el('p', {
+          class: 'dg-empty',
+          text:
+            state.filter === 'open'
+              ? 'No open comments yet. Highlight any text or table cell, click a table row, or click "+ Pin on diagram" on any figure to leave feedback.'
+              : 'No resolved comments yet.',
+        })
+      );
+    } else {
+      shown.forEach(function (c) {
+        var cardKids = [
+          el('div', { class: 'dg-card-top' }, [
+            el('span', { class: 'dg-badge', text: kindBadgeText(c.kind, c.anchorLabel, c._pinNumber) }),
+            el('span', { class: 'dg-time', text: relTime(c.createdAt) }),
+          ]),
+        ];
+
+        if (c.quote) {
+          cardKids.push(
+            el('p', {
+              class: 'dg-card-quote',
+              text: c.kind === 'text' || c.kind === 'table-cell' ? '“' + c.quote + '”' : c.quote,
+            })
+          );
+        }
+
+        cardKids.push(el('p', { class: 'dg-card-author', text: c.author }));
+        cardKids.push(el('p', { class: 'dg-card-body', text: c.body }));
+
+        if (c.replies && c.replies.length > 0) {
+          var repWrap = el('div', { class: 'dg-replies' });
+          c.replies.forEach(function (r) {
+            repWrap.appendChild(
+              el('div', { class: 'dg-reply' }, [
+                el('div', { class: 'dg-reply-meta' }, [
+                  el('strong', { text: r.by }),
+                  ' · ' + relTime(r.at),
+                ]),
+                el('p', { class: 'dg-reply-body', text: r.body }),
+              ])
+            );
+          });
+          cardKids.push(repWrap);
+        }
+
+        var actionsRow = el('div', { class: 'dg-card-actions' }, [
+          el('button', {
+            type: 'button',
+            class: 'dg-link-btn',
+            text: state.replyingToId === c.id ? 'Cancel reply' : 'Reply',
+            onClick: function (e) {
+              e.stopPropagation();
+              state.replyingToId = state.replyingToId === c.id ? null : c.id;
+              renderDrawer();
+            },
+          }),
+          el('button', {
+            type: 'button',
+            class: 'dg-link-btn',
+            text: c.resolved ? 'Reopen' : 'Resolve',
+            onClick: function (e) {
+              e.stopPropagation();
+              patchComment(c.id, {
+                action: c.resolved ? 'reopen' : 'resolve',
+                by: loadAuthor() || 'reviewer',
+              });
+            },
+          }),
+          el('button', {
+            type: 'button',
+            class: 'dg-link-btn danger',
+            text: 'Archive',
+            onClick: function (e) {
+              e.stopPropagation();
+              patchComment(c.id, { action: 'archive', by: loadAuthor() || 'reviewer' });
+            },
+          }),
+        ]);
+        cardKids.push(actionsRow);
+
+        if (state.replyingToId === c.id) {
+          var rName = el('input', {
+            type: 'text',
+            class: 'dg-input',
+            placeholder: 'Your name',
+            value: loadAuthor(),
+          });
+          var rBody = el('textarea', {
+            class: 'dg-textarea',
+            placeholder: 'Write a reply…',
+          });
+          var rErr = el('p', { class: 'dg-error', text: '' });
+          rErr.style.display = 'none';
+          var rBtn = el('button', { type: 'submit', class: 'dg-btn-primary', text: 'Send reply' });
+
+          var rForm = el(
+            'form',
+            {
+              class: 'dg-reply-form',
+              onClick: function (e) {
+                e.stopPropagation();
+              },
+              onSubmit: function (e) {
+                e.preventDefault();
+                var by = rName.value.trim();
+                var body = rBody.value.trim();
+                if (!by || !body) {
+                  rErr.textContent = 'Enter your name and reply.';
+                  rErr.style.display = 'block';
+                  return;
+                }
+                saveAuthor(by);
+                rBtn.disabled = true;
+                patchComment(c.id, { action: 'reply', by: by, body: body })
+                  .then(function () {
+                    state.replyingToId = null;
+                    renderDrawer();
+                  })
+                  .catch(function (err) {
+                    rErr.textContent = err.message || 'Reply failed';
+                    rErr.style.display = 'block';
+                    rBtn.disabled = false;
+                  });
+              },
+            },
+            [rName, rBody, rErr, el('div', { class: 'dg-modal-actions' }, [rBtn])]
+          );
+          cardKids.push(rForm);
+        }
+
+        var card = el(
+          'div',
+          {
+            class:
+              'dg-card' +
+              (c.resolved ? ' dg-resolved' : '') +
+              (state.activeCommentId === c.id ? ' dg-active' : ''),
+            'data-drawer-card': c.id,
+            onClick: function () {
+              focusCommentTarget(c);
+            },
+          },
+          cardKids
+        );
+        listNodes.push(card);
+      });
+    }
+
+    var copyBtn = el('button', {
+      type: 'button',
+      class: 'dg-mini-btn',
+      text: 'Copy MD',
+      onClick: function () {
+        copyCommentsAsMarkdown(copyBtn);
+      },
+    });
+
+    els.drawerBackdrop = el('div', {
+      class: 'dg-drawer-backdrop',
+      'data-comments-ui': 'true',
+      onClick: closeDrawer,
+    });
+
+    els.drawer = el('aside', { class: 'dg-drawer', 'data-comments-ui': 'true', 'aria-label': 'Comments' }, [
+      el('div', { class: 'dg-drawer-head' }, [
+        el('h2', { class: 'dg-drawer-title', text: 'Comments (' + openItems.length + ' open)' }),
+        el('button', { type: 'button', class: 'dg-drawer-close', text: '×', 'aria-label': 'Close', onClick: closeDrawer }),
+      ]),
+      el('div', { class: 'dg-drawer-toolbar' }, [
+        el('div', { class: 'dg-filter-tabs' }, [
+          el('button', {
+            type: 'button',
+            class: 'dg-filter-btn' + (state.filter === 'open' ? ' active' : ''),
+            text: 'Open (' + openItems.length + ')',
+            onClick: function () {
+              state.filter = 'open';
+              renderDrawer();
+            },
+          }),
+          el('button', {
+            type: 'button',
+            class: 'dg-filter-btn' + (state.filter === 'resolved' ? ' active' : ''),
+            text: 'Resolved (' + resolvedItems.length + ')',
+            onClick: function () {
+              state.filter = 'resolved';
+              renderDrawer();
+            },
+          }),
+        ]),
+        el('div', { style: 'display:inline-flex;gap:0.35rem;' }, [
+          el('button', {
+            type: 'button',
+            class: 'dg-mini-btn',
+            text: '+ Page note',
+            onClick: function () {
+              openComposer({
+                kind: 'page',
+                anchorId: 'page',
+                anchorLabel: 'General Note',
+                anchorText: '',
+                quote: '',
+                offset: 0,
+                pin: null,
+              });
+            },
+          }),
+          copyBtn,
+        ]),
+      ]),
+      el('div', { class: 'dg-drawer-list' }, listNodes),
+    ]);
+
+    document.body.appendChild(els.drawerBackdrop);
+    document.body.appendChild(els.drawer);
+  }
+
+  // ── Load & Wire Events ───────────────────────────────────────────────
+  function fetchComments() {
+    fetch(API_BASE, { cache: 'no-store' })
+      .then(function (r) {
+        return r.ok ? r.json() : { comments: [] };
+      })
+      .then(function (data) {
+        state.comments = Array.isArray(data.comments) ? data.comments : [];
+        renderAnnotations();
+      })
+      .catch(function () {});
+  }
+
+  function boot() {
+    initAnchorsAndTargets();
+    initRailButton();
+    fetchComments();
+
+    document.addEventListener('mouseup', function () {
+      setTimeout(handleSelectionChange, 20);
+    });
+    document.addEventListener('keyup', function (e) {
+      if (e.key === 'Escape') {
+        exitPinMode();
+        hideSelBtn();
+        if (state.pending) closeComposer();
+        else if (state.drawerOpen) closeDrawer();
+        return;
+      }
+      setTimeout(handleSelectionChange, 20);
+    });
+    document.addEventListener('touchend', function () {
+      setTimeout(handleSelectionChange, 120);
+    });
+    window.addEventListener('scroll', hideSelBtn, { passive: true });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();

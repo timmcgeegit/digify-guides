@@ -1,0 +1,732 @@
+/* Case File Inline Comments — Text, Tables, and Diagram Pins */
+
+[data-comments-ui] {
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+}
+
+/* Top rail Comments button */
+.dg-rail-btn {
+  flex: 0 0 auto;
+  appearance: none;
+  border: 1px solid var(--rule, #c4c8ce);
+  background: var(--card, #f8f9fa);
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.72rem;
+  color: var(--ink, #14161a);
+  cursor: pointer;
+  padding: 0.35rem 0.7rem;
+  border-radius: 3px;
+  letter-spacing: 0.03em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.dg-rail-btn:hover {
+  border-color: var(--ink, #14161a);
+}
+
+.dg-rail-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  padding: 0 0.3rem;
+  border-radius: 2px;
+  background: var(--stamp, #a63024);
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.dg-rail-count.zero {
+  background: var(--paper, #eff0f2);
+  color: var(--muted, #5a616c);
+  border: 1px solid var(--rule, #c4c8ce);
+}
+
+/* Inline text highlight marks (prose & table cells) */
+mark.dg-mark {
+  background: rgba(217, 155, 38, 0.24);
+  color: inherit;
+  border-bottom: 1.5px solid rgba(166, 48, 36, 0.55);
+  padding: 0.04em 0.08em;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+mark.dg-mark:hover,
+mark.dg-mark.dg-active {
+  background: rgba(166, 48, 36, 0.22);
+  border-bottom-color: var(--stamp, #a63024);
+}
+
+mark.dg-mark.dg-resolved {
+  background: rgba(90, 97, 108, 0.12);
+  border-bottom: 1px dashed var(--muted, #5a616c);
+}
+
+/* Pulse highlight when jumping from drawer -> page */
+.dg-pulse {
+  outline: 2px solid var(--stamp, #a63024) !important;
+  outline-offset: 3px;
+  background: rgba(166, 48, 36, 0.07) !important;
+  transition: background 0.25s ease, outline-color 0.25s ease;
+}
+
+/* Floating selection button */
+.dg-sel-btn {
+  position: fixed;
+  z-index: 950;
+  transform: translate(-50%, -100%);
+  padding: 0.42rem 0.78rem;
+  background: var(--ink, #14161a);
+  color: var(--paper, #eff0f2);
+  border: 1px solid var(--ink, #14161a);
+  border-radius: 3px;
+  box-shadow: 0 6px 20px rgba(20, 22, 26, 0.24);
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  user-select: none;
+}
+
+.dg-sel-btn:hover {
+  background: var(--stamp, #a63024);
+  border-color: var(--stamp, #a63024);
+}
+
+/* Figure controls & pin overlay */
+.dg-fig-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.dg-mini-btn {
+  appearance: none;
+  border: 1px solid var(--rule, #c4c8ce);
+  background: var(--paper, #eff0f2);
+  color: var(--ink, #14161a);
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.66rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.24rem 0.55rem;
+  border-radius: 2px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.dg-mini-btn:hover {
+  border-color: var(--ink, #14161a);
+  background: var(--card, #f8f9fa);
+}
+
+.dg-mini-btn.active {
+  background: var(--stamp, #a63024);
+  border-color: var(--stamp, #a63024);
+  color: #ffffff;
+}
+
+.dg-mini-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1rem;
+  height: 1rem;
+  padding: 0 0.22rem;
+  border-radius: 2px;
+  background: var(--stamp, #a63024);
+  color: #ffffff;
+  font-size: 0.62rem;
+  font-weight: 600;
+}
+
+.dg-pin-banner {
+  margin-bottom: 0.65rem;
+  padding: 0.45rem 0.7rem;
+  background: rgba(166, 48, 36, 0.08);
+  border-left: 3px solid var(--stamp, #a63024);
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.7rem;
+  color: var(--stamp, #a63024);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.dg-pin-banner button {
+  appearance: none;
+  border: 1px solid var(--stamp, #a63024);
+  background: transparent;
+  color: var(--stamp, #a63024);
+  font: inherit;
+  font-size: 0.66rem;
+  padding: 0.15rem 0.45rem;
+  cursor: pointer;
+}
+
+.dg-fig-stage {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 640px;
+}
+
+.dg-fig-stage.pin-mode {
+  cursor: crosshair;
+}
+
+.dg-fig-stage.pin-mode svg {
+  outline: 1.5px dashed var(--stamp, #a63024);
+  outline-offset: 2px;
+}
+
+.dg-pin-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.dg-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--stamp, #a63024);
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(20, 22, 26, 0.35);
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  pointer-events: auto;
+  padding: 0;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.dg-pin:hover,
+.dg-pin.dg-active {
+  transform: translate(-50%, -50%) scale(1.22);
+  background: var(--ink, #14161a);
+  z-index: 20;
+}
+
+.dg-pin.dg-resolved {
+  background: var(--muted, #5a616c);
+  opacity: 0.72;
+}
+
+.dg-pin.dg-ghost {
+  background: var(--ink, #14161a);
+  animation: dg-ping 1.2s ease-in-out infinite;
+}
+
+@keyframes dg-ping {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); }
+  50% { transform: translate(-50%, -50%) scale(1.2); }
+}
+
+/* Table commenting chrome */
+.dg-tbl-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.68rem;
+  color: var(--muted, #5a616c);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+tr.dg-row-commentable td:last-child {
+  position: relative;
+  padding-right: 2.2rem !important;
+}
+
+.dg-row-btn {
+  position: absolute;
+  top: 0.72rem;
+  right: 0;
+  appearance: none;
+  border: 1px solid var(--rule, #c4c8ce);
+  background: var(--card, #f8f9fa);
+  color: var(--muted, #5a616c);
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.66rem;
+  font-weight: 600;
+  min-width: 1.45rem;
+  height: 1.45rem;
+  padding: 0 0.3rem;
+  border-radius: 2px;
+  cursor: pointer;
+  opacity: 0.35;
+  transition: opacity 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+tr.dg-row-commentable:hover .dg-row-btn,
+.dg-row-btn:focus-visible,
+.dg-row-btn.has-comments {
+  opacity: 1;
+}
+
+.dg-row-btn:hover {
+  border-color: var(--ink, #14161a);
+  color: var(--ink, #14161a);
+}
+
+.dg-row-btn.has-comments {
+  background: var(--stamp, #a63024);
+  border-color: var(--stamp, #a63024);
+  color: #ffffff;
+}
+
+/* Composer Modal */
+.dg-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: rgba(20, 22, 26, 0.48);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.dg-modal {
+  background: var(--paper, #eff0f2);
+  border: 1px solid var(--ink, #14161a);
+  width: 100%;
+  max-width: 490px;
+  padding: 1.5rem;
+  box-shadow: 0 20px 50px rgba(20, 22, 26, 0.28);
+}
+
+.dg-modal-eyebrow {
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--stamp, #a63024);
+  margin: 0 0 0.3rem;
+}
+
+.dg-modal-title {
+  font-family: var(--serif, 'Newsreader', Georgia, serif);
+  font-size: 1.45rem;
+  font-weight: 500;
+  color: var(--ink, #14161a);
+  margin: 0 0 0.9rem;
+}
+
+.dg-modal-context {
+  border-left: 3px solid var(--stamp, #a63024);
+  background: var(--card, #f8f9fa);
+  padding: 0.55rem 0.85rem;
+  margin-bottom: 1rem;
+  font-family: var(--serif, 'Newsreader', Georgia, serif);
+  font-size: 0.98rem;
+  line-height: 1.45;
+  color: var(--ink, #14161a);
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.dg-field {
+  display: block;
+  margin-bottom: 0.85rem;
+}
+
+.dg-field-label {
+  display: block;
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted, #5a616c);
+  margin-bottom: 0.3rem;
+}
+
+.dg-input,
+.dg-textarea {
+  width: 100%;
+  font-family: var(--serif, 'Newsreader', Georgia, serif);
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--ink, #14161a);
+  background: var(--card, #f8f9fa);
+  border: 1px solid var(--rule, #c4c8ce);
+  padding: 0.55rem 0.7rem;
+  border-radius: 2px;
+}
+
+.dg-textarea {
+  min-height: 98px;
+  resize: vertical;
+}
+
+.dg-input:focus,
+.dg-textarea:focus {
+  outline: none;
+  border-color: var(--ink, #14161a);
+}
+
+.dg-error {
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.72rem;
+  color: var(--stamp, #a63024);
+  margin: 0 0 0.75rem;
+}
+
+.dg-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.dg-btn-primary,
+.dg-btn-secondary {
+  appearance: none;
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  padding: 0.5rem 0.95rem;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.dg-btn-primary {
+  background: var(--ink, #14161a);
+  color: var(--paper, #eff0f2);
+  border: 1px solid var(--ink, #14161a);
+}
+
+.dg-btn-primary:hover:not(:disabled) {
+  background: var(--stamp, #a63024);
+  border-color: var(--stamp, #a63024);
+}
+
+.dg-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dg-btn-secondary {
+  background: transparent;
+  color: var(--ink, #14161a);
+  border: 1px solid var(--rule, #c4c8ce);
+}
+
+.dg-btn-secondary:hover {
+  border-color: var(--ink, #14161a);
+}
+
+/* Slide-over Comments Drawer */
+.dg-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1020;
+  background: rgba(20, 22, 26, 0.25);
+}
+
+.dg-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1030;
+  width: min(430px, 100vw);
+  background: var(--paper, #eff0f2);
+  border-left: 1px solid var(--ink, #14161a);
+  box-shadow: -12px 0 36px rgba(20, 22, 26, 0.16);
+  display: flex;
+  flex-direction: column;
+}
+
+.dg-drawer-head {
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--ink, #14161a);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.dg-drawer-title {
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin: 0;
+  color: var(--ink, #14161a);
+}
+
+.dg-drawer-close {
+  appearance: none;
+  border: 1px solid var(--rule, #c4c8ce);
+  background: var(--card, #f8f9fa);
+  color: var(--ink, #14161a);
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.9rem;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+}
+
+.dg-drawer-close:hover {
+  border-color: var(--ink, #14161a);
+}
+
+.dg-drawer-toolbar {
+  padding: 0.65rem 1.25rem;
+  border-bottom: 1px solid var(--rule, #c4c8ce);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.dg-filter-tabs {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.dg-filter-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted, #5a616c);
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.68rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.dg-filter-btn.active {
+  background: var(--card, #f8f9fa);
+  border-color: var(--ink, #14161a);
+  color: var(--ink, #14161a);
+  font-weight: 500;
+}
+
+.dg-drawer-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem 1.25rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.dg-empty {
+  font-family: var(--serif, 'Newsreader', Georgia, serif);
+  font-size: 1rem;
+  color: var(--muted, #5a616c);
+  line-height: 1.55;
+  padding: 1.5rem 0;
+}
+
+.dg-card {
+  background: var(--card, #f8f9fa);
+  border: 1px solid var(--rule, #c4c8ce);
+  padding: 0.9rem 1rem;
+  cursor: pointer;
+  transition: border-color 0.14s ease;
+}
+
+.dg-card:hover,
+.dg-card.dg-active {
+  border-color: var(--ink, #14161a);
+}
+
+.dg-card.dg-resolved {
+  opacity: 0.72;
+}
+
+.dg-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.66rem;
+}
+
+.dg-badge {
+  color: var(--stamp, #a63024);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dg-time {
+  color: var(--muted, #5a616c);
+}
+
+.dg-card-quote {
+  border-left: 2px solid var(--rule, #c4c8ce);
+  padding-left: 0.6rem;
+  margin: 0 0 0.55rem;
+  font-family: var(--serif, 'Newsreader', Georgia, serif);
+  font-style: italic;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  color: var(--muted, #5a616c);
+}
+
+.dg-card-author {
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink, #14161a);
+  margin: 0 0 0.25rem;
+}
+
+.dg-card-body {
+  font-family: var(--serif, 'Newsreader', Georgia, serif);
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--ink, #14161a);
+  margin: 0 0 0.65rem;
+  white-space: pre-wrap;
+}
+
+.dg-replies {
+  border-top: 1px solid var(--rule, #c4c8ce);
+  margin: 0.6rem 0 0.5rem;
+  padding-top: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.dg-reply {
+  padding-left: 0.65rem;
+  border-left: 2px solid var(--ink, #14161a);
+}
+
+.dg-reply-meta {
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.65rem;
+  color: var(--muted, #5a616c);
+  margin-bottom: 0.15rem;
+}
+
+.dg-reply-meta strong {
+  color: var(--ink, #14161a);
+}
+
+.dg-reply-body {
+  font-family: var(--serif, 'Newsreader', Georgia, serif);
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: var(--ink, #14161a);
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.dg-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--rule, #c4c8ce);
+}
+
+.dg-link-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.68rem;
+  color: var(--muted, #5a616c);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.dg-link-btn:hover {
+  color: var(--ink, #14161a);
+}
+
+.dg-link-btn.danger:hover {
+  color: var(--stamp, #a63024);
+}
+
+.dg-reply-form {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--rule, #c4c8ce);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.dg-reply-form .dg-textarea {
+  min-height: 64px;
+  font-size: 15px;
+}
+
+/* Mobile hint banner */
+.dg-hint-bar {
+  margin: 1.25rem 0 0;
+  padding: 0.55rem 0.85rem;
+  background: var(--card, #f8f9fa);
+  border: 1px solid var(--rule, #c4c8ce);
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 0.7rem;
+  color: var(--muted, #5a616c);
+  line-height: 1.5;
+}
+
+.dg-hint-bar strong {
+  color: var(--ink, #14161a);
+}
+
+@media print {
+  [data-comments-ui],
+  .dg-rail-btn,
+  .dg-fig-actions,
+  .dg-pin-banner,
+  .dg-pin-layer,
+  .dg-tbl-bar,
+  .dg-row-btn,
+  .dg-hint-bar {
+    display: none !important;
+  }
+
+  mark.dg-mark {
+    background: transparent !important;
+    border-bottom: none !important;
+  }
+}
