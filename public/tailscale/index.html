@@ -659,6 +659,7 @@
 				border-top: 1px solid var(--ink);
 				margin-top: 3.5rem;
 				padding-top: 1.25rem;
+				padding-bottom: 5rem;
 				font-family: var(--mono);
 				font-size: 0.72rem;
 				line-height: 1.65;
@@ -672,8 +673,28 @@
 
 			/* ---- responsive ---- */
 			@media (max-width: 639px) {
+				.rail-inner {
+					padding: 0.55rem 0.95rem;
+					gap: 0.4rem;
+				}
+
+				.rail .mark {
+					white-space: nowrap;
+					overflow: hidden;
+					text-overflow: ellipsis;
+				}
+
+				.rail .mark-prefix {
+					display: none;
+				}
+
 				.rail .rail-nav {
 					display: none;
+				}
+
+				.print-btn {
+					margin-left: 0;
+					padding: 0.35rem 0.6rem;
 				}
 
 				.ledger-row {
@@ -753,7 +774,7 @@
 		<!-- TOP RAIL -->
 		<header class="rail">
 			<div class="rail-inner">
-				<a class="mark" href="/">TECHNICAL BRIEF · TAILSCALE</a>
+				<a class="mark" href="/"><span class="mark-prefix">TECHNICAL BRIEF · </span>TAILSCALE</a>
 				<nav class="rail-nav" aria-label="Quick navigation">
 					<a class="rail-link" href="#two-vpns">Mesh vs. Consumer VPN</a>
 					<a class="rail-link" href="#architecture">Control vs. Data</a>

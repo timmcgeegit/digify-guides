@@ -14,12 +14,14 @@
   font-size: 0.72rem;
   color: var(--ink, #14161a);
   cursor: pointer;
-  padding: 0.35rem 0.7rem;
+  padding: 0.35rem 0.65rem;
   border-radius: 3px;
   letter-spacing: 0.03em;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .dg-rail-btn:hover {
@@ -94,7 +96,7 @@ mark.dg-mark.dg-resolved {
   background: var(--ink, #14161a);
   color: var(--paper, #eff0f2);
   border: 1px solid var(--ink, #14161a);
-  border-radius: 3px;
+  border-radius: 4px;
   box-shadow: 0 6px 20px rgba(20, 22, 26, 0.24);
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
   font-size: 0.72rem;
@@ -116,7 +118,7 @@ mark.dg-mark.dg-resolved {
 .dg-dock-wrap {
   position: fixed;
   right: 16px;
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   z-index: 980;
   display: flex;
   justify-content: flex-end;
@@ -136,16 +138,18 @@ mark.dg-mark.dg-resolved {
   pointer-events: auto;
   appearance: none;
   position: relative;
-  height: 46px;
-  min-width: 46px;
+  height: 44px;
+  min-width: 44px;
   padding: 0 14px;
   border-radius: 999px;
-  background: var(--ink, #14161a);
+  background: rgba(20, 22, 26, 0.94);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   color: var(--paper, #eff0f2);
-  border: 1.5px solid var(--ink, #14161a);
-  box-shadow: 0 8px 24px rgba(20, 22, 26, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 24px rgba(20, 22, 26, 0.26), 0 1px 2px rgba(20, 22, 26, 0.16);
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   font-weight: 500;
   letter-spacing: 0.03em;
   cursor: pointer;
@@ -155,62 +159,76 @@ mark.dg-mark.dg-resolved {
   gap: 0.45rem;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
   transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
 }
 
 .dg-bubble:hover {
   transform: translateY(-1px);
+  background: var(--ink, #14161a);
+}
+
+.dg-bubble:active {
+  transform: scale(0.97);
 }
 
 .dg-bubble.mode-on {
+  background: rgba(166, 48, 36, 0.96);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.dg-bubble.mode-on:hover {
   background: var(--stamp, #a63024);
-  border-color: var(--stamp, #a63024);
 }
 
 .dg-bubble-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--rule, #c4c8ce);
+  background: #8e96a3;
   flex-shrink: 0;
 }
 
 .dg-bubble.mode-on .dg-bubble-dot {
   background: #ffffff;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.28);
 }
 
 .dg-bubble-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
+  min-width: 19px;
+  height: 19px;
   padding: 0 5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.18);
   color: #ffffff;
-  font-size: 0.66rem;
+  font-size: 0.65rem;
   font-weight: 600;
+  line-height: 1;
 }
 
-/* Expanded bottom dock bar */
+/* Expanded compact single-row bottom dock */
 .dg-dock {
   pointer-events: auto;
-  width: min(560px, 100%);
-  background: var(--ink, #14161a);
+  width: min(490px, 100%);
+  background: rgba(20, 22, 26, 0.94);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   color: var(--paper, #eff0f2);
-  border: 1px solid var(--ink, #14161a);
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(20, 22, 26, 0.32);
-  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(20, 22, 26, 0.32), 0 1px 3px rgba(20, 22, 26, 0.18);
+  padding: 6px 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   user-select: none;
   -webkit-user-select: none;
 }
 
+/* Contextual selection / tap strip inside dock */
 .dg-dock-context {
   display: flex;
   align-items: center;
@@ -218,14 +236,14 @@ mark.dg-mark.dg-resolved {
   gap: 8px;
   padding: 6px 8px;
   background: rgba(255, 255, 255, 0.08);
-  border-left: 3px solid var(--stamp, #a63024);
-  border-radius: 4px;
+  border-left: 2.5px solid var(--stamp, #a63024);
+  border-radius: 6px;
 }
 
 .dg-dock-snippet {
   font-family: var(--serif, 'Newsreader', Georgia, serif);
-  font-size: 0.9rem;
-  line-height: 1.3;
+  font-size: 0.92rem;
+  line-height: 1.25;
   color: var(--paper, #eff0f2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -241,14 +259,18 @@ mark.dg-mark.dg-resolved {
   background: var(--stamp, #a63024);
   color: #ffffff;
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   font-weight: 600;
   letter-spacing: 0.03em;
-  padding: 8px 12px;
-  min-height: 36px;
-  border-radius: 4px;
+  padding: 0 12px;
+  height: 34px;
+  border-radius: 6px;
   cursor: pointer;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .dg-dock-cta:hover {
@@ -258,118 +280,230 @@ mark.dg-mark.dg-resolved {
 .dg-dock-clear {
   flex: 0 0 auto;
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: transparent;
+  border: none;
+  background: rgba(255, 255, 255, 0.1);
   color: var(--paper, #eff0f2);
-  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.85rem;
-  width: 32px;
-  height: 32px;
-  border-radius: 4px;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
 }
 
+.dg-dock-clear:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* Primary single-row control strip — guaranteed never to wrap */
 .dg-dock-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
 }
 
 .dg-mode-toggle {
+  flex: 0 0 auto;
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.08);
   color: var(--paper, #eff0f2);
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.7rem;
+  font-size: 0.69rem;
   font-weight: 500;
-  letter-spacing: 0.04em;
-  padding: 7px 10px;
-  min-height: 36px;
-  border-radius: 5px;
+  letter-spacing: 0.02em;
+  padding: 0 10px 0 8px;
+  height: 38px;
+  border-radius: 7px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.dg-mode-toggle:hover {
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .dg-mode-toggle.on {
   background: var(--stamp, #a63024);
-  border-color: var(--stamp, #a63024);
+  border-color: rgba(255, 255, 255, 0.18);
   color: #ffffff;
 }
 
+.dg-mode-toggle.on:hover {
+  background: #be382a;
+}
+
 .dg-switch-track {
-  width: 26px;
-  height: 15px;
+  width: 24px;
+  height: 14px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.25);
   position: relative;
   flex-shrink: 0;
+  transition: background 0.14s ease;
+}
+
+.dg-mode-toggle.on .dg-switch-track {
+  background: rgba(255, 255, 255, 0.34);
 }
 
 .dg-switch-knob {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: #ffffff;
-  transition: transform 0.14s ease;
+  transition: transform 0.15s ease;
 }
 
 .dg-mode-toggle.on .dg-switch-knob {
-  transform: translateX(11px);
+  transform: translateX(10px);
+}
+
+.dg-dock-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.13);
+  margin: 0 2px;
+}
+
+.dg-dock-sep.push-right {
+  margin-left: auto;
 }
 
 .dg-dock-btn {
+  flex: 0 0 auto;
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid transparent;
   background: transparent;
   color: var(--paper, #eff0f2);
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.7rem;
-  letter-spacing: 0.03em;
-  padding: 7px 10px;
-  min-height: 36px;
-  border-radius: 5px;
+  font-size: 0.69rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  padding: 0 9px;
+  height: 38px;
+  border-radius: 7px;
   cursor: pointer;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
 .dg-dock-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.dg-dock-btn:active {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.dg-dock-btn svg,
+.dg-dock-collapse svg,
+.dg-dock-clear svg,
+.dg-bubble svg {
+  flex-shrink: 0;
+  display: block;
+}
+
+.dg-dock-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--paper, #eff0f2);
+  font-size: 0.64rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.dg-dock-count.has-open {
+  background: var(--stamp, #a63024);
+  color: #ffffff;
 }
 
 .dg-dock-collapse {
-  margin-left: auto;
+  flex: 0 0 auto;
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: transparent;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.06);
   color: var(--paper, #eff0f2);
-  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.85rem;
-  width: 36px;
-  height: 36px;
-  border-radius: 5px;
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.14s ease;
 }
 
 .dg-dock-collapse:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.dg-dock-collapse:active {
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .dg-dock-tip {
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.66rem;
-  color: #c4c8ce;
-  padding: 0 2px;
-  line-height: 1.4;
+  font-size: 0.63rem;
+  color: #aeb4be;
+  padding: 5px 4px 1px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dg-dock-tip strong {
+  color: var(--paper, #eff0f2);
+  font-weight: 500;
+}
+
+@media (max-width: 440px) {
+  .dg-dock-threads-label {
+    display: none;
+  }
+
+  .dg-dock {
+    padding: 6px 7px;
+  }
+
+  .dg-mode-toggle {
+    padding: 0 9px 0 7px;
+    gap: 6px;
+    font-size: 0.68rem;
+  }
+
+  .dg-dock-btn {
+    padding: 0 8px;
+    font-size: 0.68rem;
+  }
 }
 
 /* Figure controls & pin overlay */
@@ -390,12 +524,13 @@ mark.dg-mark.dg-resolved {
   font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  padding: 0.24rem 0.55rem;
+  padding: 0.28rem 0.58rem;
   border-radius: 2px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .dg-mini-btn:hover {
@@ -411,7 +546,7 @@ mark.dg-mark.dg-resolved {
 
 .dg-pin-banner {
   margin-bottom: 0.65rem;
-  padding: 0.45rem 0.7rem;
+  padding: 0.48rem 0.7rem;
   background: rgba(166, 48, 36, 0.08);
   border-left: 3px solid var(--stamp, #a63024);
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
@@ -430,8 +565,9 @@ mark.dg-mark.dg-resolved {
   color: var(--stamp, #a63024);
   font: inherit;
   font-size: 0.66rem;
-  padding: 0.15rem 0.45rem;
+  padding: 0.2rem 0.5rem;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .dg-fig-stage {
@@ -507,7 +643,8 @@ mark.dg-mark.dg-resolved {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
   margin-bottom: 0.5rem;
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
   font-size: 0.68rem;
@@ -518,26 +655,26 @@ mark.dg-mark.dg-resolved {
 
 tr.dg-row-commentable td:last-child {
   position: relative;
-  padding-right: 2.2rem !important;
+  padding-right: 2.35rem !important;
 }
 
 .dg-row-btn {
   position: absolute;
-  top: 0.72rem;
+  top: 0.68rem;
   right: 0;
   appearance: none;
   border: 1px solid var(--rule, #c4c8ce);
   background: var(--card, #f8f9fa);
   color: var(--muted, #5a616c);
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.66rem;
+  font-size: 0.68rem;
   font-weight: 600;
-  min-width: 1.45rem;
-  height: 1.45rem;
+  min-width: 1.55rem;
+  height: 1.55rem;
   padding: 0 0.3rem;
   border-radius: 2px;
   cursor: pointer;
-  opacity: 0.35;
+  opacity: 0.4;
   transition: opacity 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
@@ -558,12 +695,27 @@ tr.dg-row-commentable:hover .dg-row-btn,
   color: #ffffff;
 }
 
-/* Composer Modal */
+@media (hover: none) {
+  .dg-row-btn {
+    opacity: 0.78;
+    min-width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .dg-pin {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+}
+
+/* Composer Modal (desktop dialog, mobile bottom sheet) */
 .dg-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 1100;
   background: rgba(20, 22, 26, 0.48);
+  -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
@@ -576,25 +728,36 @@ tr.dg-row-commentable:hover .dg-row-btn,
   border: 1px solid var(--ink, #14161a);
   width: 100%;
   max-width: 490px;
-  padding: 1.5rem;
+  max-height: 90dvh;
+  overflow-y: auto;
+  padding: 1.4rem 1.5rem 1.5rem;
   box-shadow: 0 20px 50px rgba(20, 22, 26, 0.28);
+}
+
+.dg-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
 }
 
 .dg-modal-eyebrow {
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.68rem;
+  font-size: 0.67rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--stamp, #a63024);
-  margin: 0 0 0.3rem;
+  margin: 0 0 0.25rem;
 }
 
 .dg-modal-title {
   font-family: var(--serif, 'Newsreader', Georgia, serif);
-  font-size: 1.45rem;
+  font-size: 1.42rem;
   font-weight: 500;
+  line-height: 1.15;
   color: var(--ink, #14161a);
-  margin: 0 0 0.9rem;
+  margin: 0;
 }
 
 .dg-modal-context {
@@ -606,7 +769,7 @@ tr.dg-row-commentable:hover .dg-row-btn,
   font-size: 0.98rem;
   line-height: 1.45;
   color: var(--ink, #14161a);
-  max-height: 120px;
+  max-height: 110px;
   overflow-y: auto;
 }
 
@@ -635,11 +798,11 @@ tr.dg-row-commentable:hover .dg-row-btn,
   background: var(--card, #f8f9fa);
   border: 1px solid var(--rule, #c4c8ce);
   padding: 0.55rem 0.7rem;
-  border-radius: 2px;
+  border-radius: 3px;
 }
 
 .dg-textarea {
-  min-height: 98px;
+  min-height: 94px;
   resize: vertical;
 }
 
@@ -669,8 +832,9 @@ tr.dg-row-commentable:hover .dg-row-btn,
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
   font-size: 0.72rem;
   letter-spacing: 0.04em;
-  padding: 0.5rem 0.95rem;
-  border-radius: 2px;
+  padding: 0.55rem 1rem;
+  min-height: 38px;
+  border-radius: 3px;
   cursor: pointer;
 }
 
@@ -700,12 +864,38 @@ tr.dg-row-commentable:hover .dg-row-btn,
   border-color: var(--ink, #14161a);
 }
 
+@media (max-width: 639px) {
+  .dg-modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .dg-modal {
+    max-width: 100%;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    border-radius: 14px 14px 0 0;
+    padding: 1.15rem 1.15rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .dg-modal::before {
+    content: '';
+    display: block;
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--rule, #c4c8ce);
+    margin: -0.25rem auto 0.9rem;
+  }
+}
+
 /* Slide-over Comments Drawer */
 .dg-drawer-backdrop {
   position: fixed;
   inset: 0;
   z-index: 1020;
-  background: rgba(20, 22, 26, 0.25);
+  background: rgba(20, 22, 26, 0.28);
 }
 
 .dg-drawer {
@@ -723,7 +913,7 @@ tr.dg-row-commentable:hover .dg-row-btn,
 }
 
 .dg-drawer-head {
-  padding: 1rem 1.25rem;
+  padding: 0.9rem 1.15rem;
   border-bottom: 1px solid var(--ink, #14161a);
   display: flex;
   align-items: center;
@@ -742,15 +932,19 @@ tr.dg-row-commentable:hover .dg-row-btn,
 }
 
 .dg-drawer-close {
+  flex: 0 0 auto;
   appearance: none;
   border: 1px solid var(--rule, #c4c8ce);
   background: var(--card, #f8f9fa);
   color: var(--ink, #14161a);
-  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.9rem;
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
+  border-radius: 3px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
 }
 
 .dg-drawer-close:hover {
@@ -758,13 +952,13 @@ tr.dg-row-commentable:hover .dg-row-btn,
 }
 
 .dg-drawer-toolbar {
-  padding: 0.65rem 1.25rem;
+  padding: 0.65rem 1.15rem;
   border-bottom: 1px solid var(--rule, #c4c8ce);
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.45rem;
 }
 
 .dg-filter-tabs {
@@ -779,7 +973,7 @@ tr.dg-row-commentable:hover .dg-row-btn,
   color: var(--muted, #5a616c);
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
   font-size: 0.68rem;
-  padding: 0.28rem 0.55rem;
+  padding: 0.32rem 0.58rem;
   border-radius: 2px;
   cursor: pointer;
 }
@@ -794,7 +988,7 @@ tr.dg-row-commentable:hover .dg-row-btn,
 .dg-drawer-list {
   flex: 1;
   overflow-y: auto;
-  padding: 1rem 1.25rem 2.5rem;
+  padding: 1rem 1.15rem calc(2.5rem + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
@@ -844,6 +1038,7 @@ tr.dg-row-commentable:hover .dg-row-btn,
 
 .dg-time {
   color: var(--muted, #5a616c);
+  flex-shrink: 0;
 }
 
 .dg-card-quote {
@@ -910,9 +1105,10 @@ tr.dg-row-commentable:hover .dg-row-btn,
 
 .dg-card-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  padding-top: 0.45rem;
+  gap: 0.85rem;
+  padding-top: 0.4rem;
   border-top: 1px solid var(--rule, #c4c8ce);
 }
 
@@ -920,9 +1116,10 @@ tr.dg-row-commentable:hover .dg-row-btn,
   appearance: none;
   border: none;
   background: transparent;
-  padding: 0;
+  padding: 0.25rem 0;
+  min-height: 28px;
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.68rem;
+  font-size: 0.69rem;
   color: var(--muted, #5a616c);
   cursor: pointer;
   text-decoration: underline;
@@ -931,6 +1128,10 @@ tr.dg-row-commentable:hover .dg-row-btn,
 
 .dg-link-btn:hover {
   color: var(--ink, #14161a);
+}
+
+.dg-link-btn.danger {
+  margin-left: auto;
 }
 
 .dg-link-btn.danger:hover {
@@ -948,23 +1149,88 @@ tr.dg-row-commentable:hover .dg-row-btn,
 
 .dg-reply-form .dg-textarea {
   min-height: 64px;
-  font-size: 15px;
+  font-size: 16px;
 }
 
-/* Inline review hint under hero */
+/* Compact, dismissible inline review hint under hero */
 .dg-hint-bar {
-  margin: 1.25rem 0 0;
-  padding: 0.55rem 0.85rem;
+  margin: 1.15rem 0 0;
+  padding: 0.52rem 0.72rem;
   background: var(--card, #f8f9fa);
   border: 1px solid var(--rule, #c4c8ce);
+  border-left: 2.5px solid var(--ink, #14161a);
   font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   color: var(--muted, #5a616c);
-  line-height: 1.5;
+  line-height: 1.45;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.dg-hint-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .dg-hint-bar strong {
   color: var(--ink, #14161a);
+  font-weight: 500;
+}
+
+.dg-hint-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.dg-hint-enable {
+  appearance: none;
+  border: 1px solid var(--ink, #14161a);
+  background: transparent;
+  color: var(--ink, #14161a);
+  font-family: inherit;
+  font-size: 0.64rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.24rem 0.5rem;
+  border-radius: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dg-hint-enable:hover {
+  background: var(--ink, #14161a);
+  color: var(--paper, #eff0f2);
+}
+
+.dg-hint-dismiss {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--muted, #5a616c);
+  width: 26px;
+  height: 26px;
+  border-radius: 2px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.dg-hint-dismiss:hover {
+  color: var(--ink, #14161a);
+  background: rgba(20, 22, 26, 0.06);
+}
+
+@media (max-width: 520px) {
+  .dg-hint-bar {
+    align-items: flex-start;
+  }
 }
 
 @media print {

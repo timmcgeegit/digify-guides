@@ -7,6 +7,7 @@
   var API_BASE = '/api/comments/' + encodeURIComponent(GUIDE_SLUG);
   var AUTHOR_KEY = 'digify-guides:author';
   var MODE_KEY = 'digify-guides:comment-mode';
+  var HINT_KEY = 'digify-guides:hint-dismissed';
 
   function loadBool(key, fallback) {
     try {
@@ -43,6 +44,7 @@
     pending: null, // open composer target
     // Collapsible bottom dock + Comment mode toggle (default OFF for clean native reading/copy/links)
     commentMode: loadBool(MODE_KEY, false),
+    hintDismissed: loadBool(HINT_KEY, false),
     dockExpanded: false,
     capturedSelection: null, // live selection captured while Comment mode is ON
     tapTarget: null, // { el, captured } when tapping a block in Comment mode
@@ -51,6 +53,7 @@
   var els = {
     railBtn: null,
     railCount: null,
+    hintBar: null,
     selBtn: null,
     dockWrap: null,
     drawerBackdrop: null,
@@ -115,6 +118,38 @@
       });
     }
     return node;
+  }
+
+  function svgIcon(name, size) {
+    var s = size || 15;
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('width', String(s));
+    svg.setAttribute('height', String(s));
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.75');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+
+    var paths = [];
+    if (name === 'chevron-down') {
+      paths = ['M4 6l4 4 4-4'];
+    } else if (name === 'close') {
+      paths = ['M4 4l8 8', 'M12 4l-8 8'];
+    } else if (name === 'plus') {
+      paths = ['M8 3.25v9.5', 'M3.25 8h9.5'];
+    } else if (name === 'chat') {
+      paths = ['M2.75 3.5h10.5a1 1 0 0 1 1 1v6.25a1 1 0 0 1-1 1H6.5L3.25 14v-2.25h-.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z'];
+    }
+    paths.forEach(function (d) {
+      var p = document.createElementNS(ns, 'path');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    });
+    return svg;
   }
 
   function getContainer() {
@@ -291,18 +326,45 @@
       }
     });
 
-    // 4. Quiet inline review hint under hero meta
+    // 4. Compact, dismissible inline review hint under hero meta
     var hero = container.querySelector('.case-hero');
     if (hero && !hero.querySelector('.dg-hint-bar')) {
-      hero.appendChild(
-        el('div', { class: 'dg-hint-bar', 'data-comments-ui': 'true' }, [
-          el('strong', { text: 'Inline review available: ' }),
-          'Tap the bottom-right ',
-          el('strong', { text: 'Comment' }),
-          ' bubble to toggle Comment mode on (highlight text, tap any paragraph/table cell, or pin directly onto diagrams), or leave it off for normal reading and copying.',
-        ])
-      );
+      els.hintBar = el('div', { class: 'dg-hint-bar', 'data-comments-ui': 'true' }, [
+        el('div', { class: 'dg-hint-text' }, [
+          el('strong', { text: 'Inline review: ' }),
+          'Turn on Comment mode to highlight text, tap table cells, or pin diagrams.',
+        ]),
+        el('div', { class: 'dg-hint-actions' }, [
+          el('button', {
+            type: 'button',
+            class: 'dg-hint-enable',
+            text: 'Enable',
+            onClick: function () {
+              state.dockExpanded = true;
+              setCommentMode(true);
+            },
+          }),
+          el('button', {
+            type: 'button',
+            class: 'dg-hint-dismiss',
+            'aria-label': 'Dismiss review hint',
+            title: 'Dismiss',
+            onClick: function () {
+              state.hintDismissed = true;
+              saveBool(HINT_KEY, true);
+              updateHintVisibility();
+            },
+          }, [svgIcon('close', 13)]),
+        ]),
+      ]);
+      hero.appendChild(els.hintBar);
+      updateHintVisibility();
     }
+  }
+
+  function updateHintVisibility() {
+    if (!els.hintBar) return;
+    els.hintBar.style.display = state.hintDismissed || state.commentMode ? 'none' : 'flex';
   }
 
   function enterPinMode(figId, fig, figCode) {
@@ -390,6 +452,7 @@
       evaluateSelection();
     }
     renderDock();
+    updateHintVisibility();
   }
 
   function clearTapTarget() {
@@ -415,7 +478,8 @@
     if (!showExpanded) {
       var bubbleKids = [
         el('span', { class: 'dg-bubble-dot', 'aria-hidden': 'true' }),
-        el('span', { text: state.commentMode ? 'Commenting ON' : 'Comment' }),
+        svgIcon('chat', 14),
+        el('span', { text: state.commentMode ? 'Comment ON' : 'Comment' }),
       ];
       if (openCount > 0) {
         bubbleKids.push(el('span', { class: 'dg-bubble-badge', text: String(openCount) }));
@@ -465,20 +529,23 @@
               openComposer(payload);
             },
           }),
-          el('button', {
-            type: 'button',
-            class: 'dg-dock-clear',
-            'aria-label': 'Clear selection',
-            text: '×',
-            onClick: function () {
-              state.capturedSelection = null;
-              hideSelBtn();
-              try {
-                window.getSelection().removeAllRanges();
-              } catch (err) {}
-              renderDock();
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'dg-dock-clear',
+              'aria-label': 'Clear selection',
+              onClick: function () {
+                state.capturedSelection = null;
+                hideSelBtn();
+                try {
+                  window.getSelection().removeAllRanges();
+                } catch (err) {}
+                renderDock();
+              },
             },
-          }),
+            [svgIcon('close', 14)]
+          ),
         ])
       );
     } else if (state.commentMode && state.tapTarget) {
@@ -497,21 +564,24 @@
               openComposer(payload);
             },
           }),
-          el('button', {
-            type: 'button',
-            class: 'dg-dock-clear',
-            'aria-label': 'Clear selected block',
-            text: '×',
-            onClick: function () {
-              clearTapTarget();
-              renderDock();
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'dg-dock-clear',
+              'aria-label': 'Clear selected block',
+              onClick: function () {
+                clearTapTarget();
+                renderDock();
+              },
             },
-          }),
+            [svgIcon('close', 14)]
+          ),
         ])
       );
     }
 
-    // Main controls row
+    // Main single-row controls
     var toggleBtn = el(
       'button',
       {
@@ -524,61 +594,89 @@
       },
       [
         el('span', { class: 'dg-switch-track', 'aria-hidden': 'true' }, [el('span', { class: 'dg-switch-knob' })]),
-        el('span', { text: state.commentMode ? 'Commenting ON' : 'Commenting OFF' }),
+        el('span', { text: state.commentMode ? 'Comment ON' : 'Comment OFF' }),
       ]
     );
 
-    var threadsBtn = el('button', {
-      type: 'button',
-      class: 'dg-dock-btn',
-      text: 'Threads (' + openCount + ')',
-      onClick: function () {
-        openDrawer();
+    var threadsBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'dg-dock-btn',
+        'aria-label': 'Open comments drawer (' + openCount + ' open)',
+        title: 'Threads (' + openCount + ')',
+        onClick: function () {
+          openDrawer();
+        },
       },
-    });
+      [
+        svgIcon('chat', 14),
+        el('span', { class: 'dg-dock-threads-label', text: 'Threads' }),
+        el('span', {
+          class: 'dg-dock-count' + (openCount > 0 ? ' has-open' : ''),
+          text: String(openCount),
+        }),
+      ]
+    );
 
-    var pageNoteBtn = el('button', {
-      type: 'button',
-      class: 'dg-dock-btn',
-      text: '+ Note',
-      onClick: function () {
-        openComposer({
-          kind: 'page',
-          anchorId: 'page',
-          anchorLabel: 'General Note',
-          anchorText: '',
-          quote: '',
-          offset: 0,
-          pin: null,
-        });
+    var pageNoteBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'dg-dock-btn',
+        title: 'Add a general note on this page',
+        onClick: function () {
+          openComposer({
+            kind: 'page',
+            anchorId: 'page',
+            anchorLabel: 'General Note',
+            anchorText: '',
+            quote: '',
+            offset: 0,
+            pin: null,
+          });
+        },
       },
-    });
+      [svgIcon('plus', 13), el('span', { text: 'Note' })]
+    );
 
-    var collapseBtn = el('button', {
-      type: 'button',
-      class: 'dg-dock-collapse',
-      title: 'Collapse to bubble',
-      'aria-label': 'Collapse comment bar to single bubble',
-      text: '▾',
-      onClick: function () {
-        state.dockExpanded = false;
-        clearTapTarget();
-        state.capturedSelection = null;
-        hideSelBtn();
-        renderDock();
+    var collapseBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'dg-dock-collapse',
+        title: 'Collapse to bubble',
+        'aria-label': 'Collapse comment bar to single bubble',
+        onClick: function () {
+          state.dockExpanded = false;
+          clearTapTarget();
+          state.capturedSelection = null;
+          hideSelBtn();
+          renderDock();
+        },
       },
-    });
+      [svgIcon('chevron-down', 16)]
+    );
 
-    dockKids.push(el('div', { class: 'dg-dock-row' }, [toggleBtn, threadsBtn, pageNoteBtn, collapseBtn]));
-
-    // Subtle one-line mode explanation
     dockKids.push(
-      el('div', {
-        class: 'dg-dock-tip',
-        text: state.commentMode
-          ? 'Highlight text or tap any paragraph / table cell to comment. Links still open normally.'
-          : 'Reading mode: native highlight, copy, and links work untouched.',
-      })
+      el('div', { class: 'dg-dock-row' }, [
+        toggleBtn,
+        el('span', { class: 'dg-dock-sep', 'aria-hidden': 'true' }),
+        threadsBtn,
+        pageNoteBtn,
+        el('span', { class: 'dg-dock-sep push-right', 'aria-hidden': 'true' }),
+        collapseBtn,
+      ])
+    );
+
+    // Concise single-line mode status
+    dockKids.push(
+      el('div', { class: 'dg-dock-tip' }, [
+        el('strong', { text: state.commentMode ? 'Comment mode · ' : 'Reading mode · ' }),
+        state.commentMode
+          ? 'highlight text or tap any paragraph or table cell'
+          : 'native highlight, copy & links untouched',
+      ])
     );
 
     els.dockWrap.appendChild(el('div', { class: 'dg-dock' }, dockKids));
@@ -789,6 +887,7 @@
       },
     };
     renderDock();
+    updateHintVisibility();
   }
 
   // ── Rendering Highlights, Pins & Row Badges ──────────────────────────
@@ -1119,8 +1218,22 @@
 
     var contextText = pending.quote || pending.anchorLabel || '';
     var modalChildren = [
-      el('p', { class: 'dg-modal-eyebrow', text: kindBadgeText(pending.kind, pending.anchorLabel) }),
-      el('h3', { class: 'dg-modal-title', text: 'Add a comment' }),
+      el('div', { class: 'dg-modal-head' }, [
+        el('div', {}, [
+          el('p', { class: 'dg-modal-eyebrow', text: kindBadgeText(pending.kind, pending.anchorLabel) }),
+          el('h3', { class: 'dg-modal-title', text: 'Add a comment' }),
+        ]),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'dg-drawer-close',
+            'aria-label': 'Close comment composer',
+            onClick: closeComposer,
+          },
+          [svgIcon('close', 14)]
+        ),
+      ]),
     ];
     if (contextText) {
       modalChildren.push(
@@ -1227,13 +1340,35 @@
         if (c.replies && c.replies.length) lines.push('');
       });
     }
-    navigator.clipboard.writeText(lines.join('\n')).then(function () {
+    var text = lines.join('\n');
+    function showCopied() {
       var orig = btn.textContent;
       btn.textContent = 'Copied!';
       setTimeout(function () {
         btn.textContent = orig;
       }, 1500);
-    });
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(showCopied).catch(function () {
+        fallbackCopy(text, showCopied);
+      });
+    } else {
+      fallbackCopy(text, showCopied);
+    }
+  }
+
+  function fallbackCopy(text, onSuccess) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      if (onSuccess) onSuccess();
+    } catch (e) {}
   }
 
   function renderDrawer() {
@@ -1420,13 +1555,16 @@
     els.drawer = el('aside', { class: 'dg-drawer', 'data-comments-ui': 'true', 'aria-label': 'Comments' }, [
       el('div', { class: 'dg-drawer-head' }, [
         el('h2', { class: 'dg-drawer-title', text: 'Comments (' + openItems.length + ' open)' }),
-        el('button', {
-          type: 'button',
-          class: 'dg-drawer-close',
-          text: '×',
-          'aria-label': 'Close',
-          onClick: closeDrawer,
-        }),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'dg-drawer-close',
+            'aria-label': 'Close',
+            onClick: closeDrawer,
+          },
+          [svgIcon('close', 14)]
+        ),
       ]),
       el('div', { class: 'dg-drawer-toolbar' }, [
         el('div', { class: 'dg-filter-tabs' }, [

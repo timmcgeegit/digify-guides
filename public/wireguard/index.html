@@ -1,0 +1,1595 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>How WireGuard Works — A Network Manager’s Guide</title>
+		<meta
+			name="description"
+			content="A plain-English, illustrated guide explaining how WireGuard works under the hood—cryptokey routing, modern Noise cryptography, stealth UDP behavior, seamless roaming, and how it compares to IPsec, OpenVPN, and Tailscale."
+		/>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=JetBrains+Mono:wght@400;500;600&display=swap"
+			rel="stylesheet"
+		/>
+		<link rel="stylesheet" href="/comments.css" />
+		<style>
+			:root {
+				--paper: #eff0f2;
+				--card: #f8f9fa;
+				--ink: #14161a;
+				--muted: #5a616c;
+				--rule: #c4c8ce;
+				--stamp: #a63024;
+				--serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+				--mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+			}
+
+			* {
+				box-sizing: border-box;
+			}
+
+			html {
+				scroll-behavior: smooth;
+			}
+
+			body {
+				margin: 0;
+				background: var(--paper);
+				color: var(--ink);
+				font-family: var(--serif);
+				font-size: 1.1875rem;
+				line-height: 1.62;
+				font-weight: 430;
+				font-optical-sizing: auto;
+				-webkit-font-smoothing: antialiased;
+			}
+
+			/* ---- top sticky rail ---- */
+			.rail {
+				position: sticky;
+				top: 0;
+				z-index: 40;
+				background: rgba(239, 240, 242, 0.92);
+				backdrop-filter: blur(8px);
+				border-bottom: 1px solid var(--rule);
+			}
+
+			.rail-inner {
+				max-width: 78rem;
+				margin: 0 auto;
+				padding: 0.6rem 1.5rem;
+				display: flex;
+				align-items: center;
+				gap: 0.5rem;
+				font-family: var(--mono);
+				font-size: 0.72rem;
+			}
+
+			.rail .mark {
+				font-weight: 500;
+				letter-spacing: 0.05em;
+				color: var(--ink);
+				text-decoration: none;
+				margin-right: auto;
+			}
+
+			.rail .rail-nav {
+				display: flex;
+				align-items: center;
+				gap: 0.25rem;
+				overflow-x: auto;
+				scrollbar-width: none;
+			}
+
+			.rail .rail-nav::-webkit-scrollbar {
+				display: none;
+			}
+
+			.rail-link {
+				flex: 0 0 auto;
+				text-decoration: none;
+				color: var(--muted);
+				padding: 0.35rem 0.6rem;
+				border-radius: 3px;
+				letter-spacing: 0.03em;
+			}
+
+			.rail-link:hover {
+				color: var(--ink);
+				background: var(--card);
+			}
+
+			.print-btn {
+				flex: 0 0 auto;
+				appearance: none;
+				border: 1px solid var(--rule);
+				background: var(--card);
+				font: inherit;
+				color: var(--ink);
+				cursor: pointer;
+				padding: 0.35rem 0.7rem;
+				border-radius: 3px;
+				margin-left: 0.4rem;
+				letter-spacing: 0.03em;
+			}
+
+			.print-btn:hover {
+				border-color: var(--ink);
+			}
+
+			/* ---- shell & layout ---- */
+			.case-shell {
+				max-width: 84rem;
+				margin: 0 auto;
+				padding: 3.5rem 1.5rem 4.5rem;
+			}
+
+			.case-layout {
+				display: grid;
+				grid-template-columns: minmax(0, 68ch);
+				justify-content: center;
+			}
+
+			.case-toc-rail {
+				display: none;
+			}
+
+			.case-toc-inner {
+				position: sticky;
+				top: 4.25rem;
+			}
+
+			.case-toc ul {
+				list-style: none;
+				padding: 0;
+				margin: 0;
+			}
+
+			.case-toc a {
+				font-family: var(--mono);
+				font-size: 0.72rem;
+				line-height: 1.45;
+				display: block;
+				padding: 0.25rem 0;
+				color: var(--muted);
+				text-decoration: none;
+				letter-spacing: 0.02em;
+			}
+
+			.case-toc a:hover {
+				color: var(--ink);
+			}
+
+			/* ---- typography ---- */
+			.case-label {
+				font-family: var(--mono);
+				font-size: 0.7rem;
+				font-weight: 500;
+				letter-spacing: 0.08em;
+				text-transform: uppercase;
+				color: var(--muted);
+				margin: 0 0 0.6rem;
+			}
+
+			.case-hero {
+				padding-bottom: 2rem;
+				border-bottom: 2px solid var(--ink);
+				margin-bottom: 2.75rem;
+			}
+
+			.case-title {
+				font-family: var(--serif);
+				font-weight: 500;
+				font-size: clamp(2.25rem, 5vw, 3.6rem);
+				line-height: 1.05;
+				letter-spacing: -0.02em;
+				margin: 0.5rem 0 1.1rem;
+				text-wrap: balance;
+			}
+
+			.case-deck {
+				font-size: 1.25rem;
+				line-height: 1.5;
+				color: var(--muted);
+				max-width: 52ch;
+				margin: 0;
+			}
+
+			.case-meta {
+				font-family: var(--mono);
+				font-size: 0.74rem;
+				color: var(--ink);
+				margin: 1.35rem 0 0;
+				letter-spacing: 0.02em;
+				display: flex;
+				flex-wrap: wrap;
+				gap: 0.35rem 1.4rem;
+			}
+
+			.case-meta span {
+				color: var(--muted);
+			}
+
+			.case-meta strong {
+				color: var(--ink);
+				font-weight: 500;
+			}
+
+			/* ---- sections & prose ---- */
+			.case-section {
+				padding: 2.5rem 0 0.5rem;
+				border-top: 1px solid var(--ink);
+				margin-top: 2.5rem;
+				scroll-margin-top: 4.5rem;
+			}
+
+			.case-section.intro {
+				border-top: none;
+				margin-top: 0;
+				padding-top: 0;
+			}
+
+			.case-h2 {
+				font-family: var(--serif);
+				font-weight: 500;
+				font-size: clamp(1.65rem, 3vw, 2.25rem);
+				line-height: 1.12;
+				letter-spacing: -0.015em;
+				margin: 0 0 1.25rem;
+			}
+
+			.case-h3 {
+				font-family: var(--serif);
+				font-weight: 600;
+				font-size: 1.32rem;
+				line-height: 1.25;
+				letter-spacing: -0.01em;
+				margin: 2.25rem 0 0.75rem;
+			}
+
+			.case-body p {
+				margin: 0 0 1.1rem;
+			}
+
+			.case-lede {
+				font-size: 1.32rem;
+				line-height: 1.48;
+				letter-spacing: -0.005em;
+			}
+
+			.case-body strong {
+				font-weight: 600;
+			}
+
+			.case-body a {
+				color: var(--ink);
+				text-decoration: underline;
+				text-decoration-thickness: 1px;
+				text-underline-offset: 3px;
+			}
+
+			code {
+				font-family: var(--mono);
+				font-size: 0.8em;
+				background: var(--card);
+				border: 1px solid var(--rule);
+				padding: 0.08rem 0.38rem;
+				border-radius: 3px;
+			}
+
+			/* ---- pull quote ---- */
+			.case-quote {
+				border-top: 1px solid var(--ink);
+				border-bottom: 1px solid var(--ink);
+				padding: 1.45rem 0;
+				margin: 2rem 0;
+			}
+
+			.case-quote p {
+				font-size: 1.45rem;
+				line-height: 1.32;
+				font-weight: 500;
+				letter-spacing: -0.01em;
+				margin: 0 !important;
+			}
+
+			/* ---- stamp callout ---- */
+			.case-stamp {
+				border-left: 3px solid var(--stamp);
+				padding: 0.15rem 0 0.15rem 1.2rem;
+				margin: 2rem 0;
+			}
+
+			.case-stamp .stamp-label {
+				font-family: var(--mono);
+				font-size: 0.7rem;
+				font-weight: 500;
+				letter-spacing: 0.07em;
+				text-transform: uppercase;
+				color: var(--stamp);
+				margin: 0 0 0.4rem;
+			}
+
+			.case-stamp p:last-child {
+				margin-bottom: 0;
+			}
+
+			/* ---- numbered ledger ---- */
+			.ledger {
+				border-top: 1px solid var(--ink);
+				margin: 1.75rem 0 2.25rem;
+			}
+
+			.ledger-row {
+				display: grid;
+				grid-template-columns: 9.5rem 1fr;
+				gap: 1rem;
+				align-items: baseline;
+				padding: 0.9rem 0;
+				border-bottom: 1px solid var(--rule);
+			}
+
+			.ledger-key {
+				font-family: var(--mono);
+				font-size: 0.74rem;
+				font-weight: 500;
+				letter-spacing: 0.04em;
+				text-transform: uppercase;
+				color: var(--ink);
+			}
+
+			.ledger-key .num {
+				color: var(--stamp);
+				margin-right: 0.45rem;
+			}
+
+			.ledger-val {
+				font-size: 1.05rem;
+				line-height: 1.5;
+			}
+
+			/* ---- editorial numbered list ---- */
+			.case-list {
+				list-style: none;
+				counter-reset: item;
+				padding: 0;
+				margin: 1.25rem 0 1.75rem;
+			}
+
+			.case-list li {
+				position: relative;
+				padding-left: 2.4rem;
+				margin-bottom: 0.95rem;
+			}
+
+			.case-list li::before {
+				counter-increment: item;
+				content: counter(item, decimal-leading-zero);
+				position: absolute;
+				left: 0;
+				top: 0.36em;
+				font-family: var(--mono);
+				font-size: 0.72rem;
+				font-weight: 500;
+				color: var(--stamp);
+			}
+
+			/* ---- architectural figures & SVGs ---- */
+			.case-figure {
+				margin: 2rem 0 2.25rem;
+				padding: 1.25rem 1.25rem 1rem;
+				background: var(--card);
+				border: 1px solid var(--rule);
+			}
+
+			.fig-head {
+				display: flex;
+				justify-content: space-between;
+				align-items: baseline;
+				gap: 1rem;
+				flex-wrap: wrap;
+				padding-bottom: 0.7rem;
+				margin-bottom: 0.9rem;
+				border-bottom: 1px solid var(--rule);
+				font-family: var(--mono);
+				font-size: 0.7rem;
+				letter-spacing: 0.06em;
+				text-transform: uppercase;
+			}
+
+			.fig-head .fig-num {
+				color: var(--stamp);
+				font-weight: 600;
+			}
+
+			.fig-head .fig-title {
+				color: var(--ink);
+				font-weight: 500;
+			}
+
+			.fig-scroll {
+				overflow-x: auto;
+			}
+
+			.case-figure svg {
+				display: block;
+				width: 100%;
+				height: auto;
+				min-width: 640px;
+			}
+
+			.case-figure figcaption {
+				font-family: var(--mono);
+				font-size: 0.72rem;
+				line-height: 1.55;
+				color: var(--muted);
+				margin-top: 0.9rem;
+				padding-top: 0.75rem;
+				border-top: 1px solid var(--rule);
+			}
+
+			svg .f-mono {
+				font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+			}
+
+			svg .f-serif {
+				font-family: 'Newsreader', Georgia, serif;
+			}
+
+			/* ---- comparison table ---- */
+			.tbl-wrap {
+				overflow-x: auto;
+				margin: 2rem 0;
+			}
+
+			table {
+				border-collapse: collapse;
+				width: 100%;
+				min-width: 600px;
+				font-size: 0.98rem;
+			}
+
+			th,
+			td {
+				text-align: left;
+				padding: 0.75rem 0.9rem 0.75rem 0;
+				border-bottom: 1px solid var(--rule);
+				vertical-align: top;
+			}
+
+			th {
+				font-family: var(--mono);
+				font-size: 0.7rem;
+				font-weight: 500;
+				letter-spacing: 0.06em;
+				text-transform: uppercase;
+				color: var(--muted);
+				border-bottom: 1px solid var(--ink);
+			}
+
+			th.col-stamp {
+				color: var(--stamp);
+			}
+
+			th.col-ink {
+				color: var(--ink);
+			}
+
+			td:first-child {
+				font-family: var(--mono);
+				font-size: 0.77rem;
+				font-weight: 500;
+				letter-spacing: 0.02em;
+				color: var(--ink);
+				width: 19%;
+				padding-top: 0.85rem;
+			}
+
+			td:last-child,
+			th:last-child {
+				padding-right: 0;
+			}
+
+			/* ---- scenario switcher ---- */
+			.scenario-wrap {
+				margin: 1.75rem 0 2.25rem;
+				border-top: 1px solid var(--ink);
+				border-bottom: 1px solid var(--ink);
+				padding: 1.25rem 0 1.4rem;
+			}
+
+			.scenario-tabs {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 0.4rem;
+				margin-bottom: 1.25rem;
+				padding-bottom: 0.9rem;
+				border-bottom: 1px solid var(--rule);
+			}
+
+			.tab {
+				appearance: none;
+				border: 1px solid transparent;
+				background: none;
+				font-family: var(--mono);
+				font-size: 0.72rem;
+				letter-spacing: 0.03em;
+				color: var(--muted);
+				cursor: pointer;
+				padding: 0.42rem 0.75rem;
+				border-radius: 3px;
+			}
+
+			.tab:hover {
+				color: var(--ink);
+			}
+
+			.tab[aria-selected='true'] {
+				color: var(--ink);
+				background: var(--card);
+				border-color: var(--ink);
+				font-weight: 500;
+			}
+
+			.scenario-panel {
+				display: none;
+			}
+
+			.scenario-panel.active {
+				display: block;
+			}
+
+			.scenario-heading {
+				font-family: var(--serif);
+				font-size: 1.22rem;
+				font-weight: 600;
+				margin: 0 0 1rem;
+			}
+
+			.scenario-grid {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+				gap: 1.25rem;
+			}
+
+			.scenario-col {
+				background: var(--card);
+				border: 1px solid var(--rule);
+				padding: 1rem 1.15rem;
+			}
+
+			.scenario-col.legacy {
+				border-top: 2px solid var(--stamp);
+			}
+
+			.scenario-col.wg {
+				border-top: 2px solid var(--ink);
+			}
+
+			.scenario-col h4 {
+				font-family: var(--mono);
+				font-size: 0.7rem;
+				font-weight: 600;
+				letter-spacing: 0.07em;
+				text-transform: uppercase;
+				margin: 0 0 0.55rem;
+			}
+
+			.scenario-col.legacy h4 {
+				color: var(--stamp);
+			}
+
+			.scenario-col.wg h4 {
+				color: var(--ink);
+			}
+
+			.scenario-col p {
+				font-size: 1rem;
+				line-height: 1.55;
+				margin: 0 0 0.85rem;
+			}
+
+			.path-line {
+				display: block;
+				font-family: var(--mono);
+				font-size: 0.72rem;
+				color: var(--ink);
+				background: var(--paper);
+				border: 1px solid var(--rule);
+				padding: 0.35rem 0.6rem;
+			}
+
+			/* ---- FAQ accordion ---- */
+			.faq-list {
+				border-top: 1px solid var(--ink);
+				margin-top: 1.25rem;
+			}
+
+			details.faq-item {
+				border-bottom: 1px solid var(--rule);
+				padding: 1rem 0;
+			}
+
+			details.faq-item summary {
+				font-family: var(--serif);
+				font-size: 1.18rem;
+				font-weight: 600;
+				color: var(--ink);
+				cursor: pointer;
+				list-style: none;
+				display: flex;
+				justify-content: space-between;
+				align-items: baseline;
+				gap: 1rem;
+			}
+
+			details.faq-item summary::-webkit-details-marker {
+				display: none;
+			}
+
+			details.faq-item summary::after {
+				content: '+';
+				font-family: var(--mono);
+				font-size: 0.95rem;
+				font-weight: 500;
+				color: var(--stamp);
+				flex-shrink: 0;
+			}
+
+			details.faq-item[open] summary::after {
+				content: '−';
+			}
+
+			details.faq-item .faq-body {
+				margin-top: 0.75rem;
+				font-size: 1.05rem;
+				line-height: 1.6;
+			}
+
+			details.faq-item .faq-body p:last-child {
+				margin-bottom: 0;
+			}
+
+			/* ---- footer ---- */
+			.case-footer {
+				border-top: 1px solid var(--ink);
+				margin-top: 3.5rem;
+				padding-top: 1.25rem;
+				padding-bottom: 5rem;
+				font-family: var(--mono);
+				font-size: 0.72rem;
+				line-height: 1.65;
+				color: var(--muted);
+			}
+
+			.case-footer strong {
+				color: var(--ink);
+				font-weight: 500;
+			}
+
+			/* ---- responsive ---- */
+			@media (max-width: 639px) {
+				.rail-inner {
+					padding: 0.55rem 0.95rem;
+					gap: 0.4rem;
+				}
+
+				.rail .mark {
+					white-space: nowrap;
+					overflow: hidden;
+					text-overflow: ellipsis;
+				}
+
+				.rail .mark-prefix {
+					display: none;
+				}
+
+				.rail .rail-nav {
+					display: none;
+				}
+
+				.print-btn {
+					margin-left: 0;
+					padding: 0.35rem 0.6rem;
+				}
+
+				.ledger-row {
+					grid-template-columns: 1fr;
+					gap: 0.25rem;
+				}
+			}
+
+			@media (min-width: 1200px) {
+				.rail .rail-nav {
+					display: none;
+				}
+
+				.case-layout {
+					grid-template-columns: 12.5rem minmax(0, 68ch);
+					gap: 3.5rem;
+				}
+
+				.case-toc-rail {
+					display: block;
+					padding-top: 0.25rem;
+				}
+			}
+
+			/* ---- print ---- */
+			@media print {
+				:root {
+					--paper: #ffffff;
+					--card: #ffffff;
+					--rule: #999999;
+				}
+
+				body {
+					background: #ffffff;
+					font-size: 10.5pt;
+				}
+
+				.rail,
+				.case-toc-rail,
+				.scenario-tabs {
+					display: none !important;
+				}
+
+				.case-shell {
+					max-width: none;
+					padding: 0;
+				}
+
+				.case-layout {
+					display: block;
+				}
+
+				.scenario-panel {
+					display: block !important;
+					margin-bottom: 1.25rem;
+					padding-bottom: 1rem;
+					border-bottom: 1px solid var(--rule);
+				}
+
+				.case-figure,
+				.case-stamp,
+				.case-quote,
+				tr,
+				details.faq-item {
+					break-inside: avoid;
+					page-break-inside: avoid;
+				}
+
+				.case-h2 {
+					break-after: avoid;
+					page-break-after: avoid;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<!-- TOP RAIL -->
+		<header class="rail">
+			<div class="rail-inner">
+				<a class="mark" href="/"><span class="mark-prefix">TECHNICAL BRIEF · </span>WIREGUARD</a>
+				<nav class="rail-nav" aria-label="Quick navigation">
+					<a class="rail-link" href="#why-wireguard">Why WireGuard</a>
+					<a class="rail-link" href="#cryptokey">Cryptokey Routing</a>
+					<a class="rail-link" href="#handshake">Handshake &amp; Stealth</a>
+					<a class="rail-link" href="#tailscale">WireGuard vs. Tailscale</a>
+					<a class="rail-link" href="#scenarios">Scenarios</a>
+					<a class="rail-link" href="#faq">FAQ</a>
+				</nav>
+				<button class="print-btn" type="button" onclick="window.print()">Print / PDF</button>
+			</div>
+		</header>
+
+		<div class="case-shell">
+			<div class="case-layout">
+				<!-- STICKY CONTENTS RAIL (Desktop) -->
+				<aside class="case-toc-rail">
+					<nav class="case-toc-inner" aria-label="Table of contents">
+						<p class="case-label">contents</p>
+						<div class="case-toc">
+							<ul>
+								<li><a href="#summary">The short version</a></li>
+								<li><a href="#why-wireguard">01 · Why WireGuard replaced legacy VPNs</a></li>
+								<li><a href="#cryptokey">02 · Cryptokey routing</a></li>
+								<li><a href="#handshake">03 · 1-RTT handshake &amp; stealth UDP</a></li>
+								<li><a href="#tailscale">04 · Standalone vs. Tailscale</a></li>
+								<li><a href="#scenarios">05 · Packet-level scenarios</a></li>
+								<li><a href="#faq">06 · Security &amp; operations FAQ</a></li>
+							</ul>
+						</div>
+					</nav>
+				</aside>
+
+				<!-- ARTICLE BODY -->
+				<article class="case-body">
+					<header class="case-hero">
+						<p class="case-label">network cryptography · protocol explainer</p>
+						<h1 class="case-title">How WireGuard Works</h1>
+						<p class="case-deck">
+							A plain-English, under-the-hood guide to the modern VPN protocol built into the Linux kernel—how
+							cryptokey routing binds IP addresses to public keys, why it runs silently over UDP, and where
+							plain WireGuard stops and orchestration tools like Tailscale begin.
+						</p>
+						<div class="case-meta">
+							<div><span>reading time · </span><strong>~6 min</strong></div>
+							<div><span>audience · </span><strong>IT &amp; network managers</strong></div>
+							<div><span>layer · </span><strong>Layer 3 IP-over-UDP · Noise_IKpsk2</strong></div>
+						</div>
+					</header>
+
+					<!-- EXECUTIVE SUMMARY -->
+					<section class="case-section intro" id="summary">
+						<p class="case-lede">
+							<strong>WireGuard®</strong> is not a VPN subscription or a company—it is a sleek, open-source
+							<strong>network tunnel protocol</strong> created by Jason A. Donenfeld and merged directly into
+							the Linux kernel in 2020. It replaces the sprawling, decades-old codebases of IPsec and OpenVPN
+							with roughly <strong>4,000 lines of auditable code</strong>.
+						</p>
+						<p>
+							Instead of negotiating dozens of legacy cipher suites, managing X.509 certificate authorities, or
+							bouncing packets back and forth between kernel space and userspace, WireGuard behaves like a
+							standard Linux network interface (<code>wg0</code>) that encrypts IP packets using a fixed,
+							modern cryptographic suite and maps every peer’s IP address directly to a public key.
+						</p>
+
+						<div class="ledger">
+							<div class="ledger-row">
+								<div class="ledger-key"><span class="num">01</span>Minimal code</div>
+								<div class="ledger-val">
+									~4,000 lines of C in the Linux kernel versus 100,000+ lines for OpenVPN/OpenSSL or IPsec
+									stacks—dramatically shrinking the security attack surface.
+								</div>
+							</div>
+							<div class="ledger-row">
+								<div class="ledger-key"><span class="num">02</span>Cryptokey routing</div>
+								<div class="ledger-val">
+									Every peer is identified by a 32-byte public key tied to an <code>AllowedIPs</code> list.
+									Routing and authentication happen in a single lookup.
+								</div>
+							</div>
+							<div class="ledger-row">
+								<div class="ledger-key"><span class="num">03</span>Silent stealth</div>
+								<div class="ledger-val">
+									Unauthenticated UDP packets are dropped with zero response—making a live WireGuard
+									endpoint invisible to internet port scanners.
+								</div>
+							</div>
+							<div class="ledger-row">
+								<div class="ledger-key"><span class="num">04</span>Instant roaming</div>
+								<div class="ledger-val">
+									Sessions bind to keys, not IP addresses. Switching from office Wi-Fi to 5G updates your
+									endpoint on the very next packet with zero reconnect delay.
+								</div>
+							</div>
+						</div>
+
+						<div class="case-quote">
+							<p>
+								“Think of WireGuard as a hardened, encrypted Ethernet cable running over UDP—with SSH-style
+								public keys instead of passwords or certificates.”
+							</p>
+						</div>
+					</section>
+
+					<!-- SECTION 01: WHY WIREGUARD -->
+					<section class="case-section" id="why-wireguard">
+						<p class="case-label">section 01</p>
+						<h2 class="case-h2">Why WireGuard Replaced Legacy VPN Protocols</h2>
+						<p>
+							For twenty years, site-to-site and remote-access tunnels meant choosing between
+							<strong>IPsec/IKEv2</strong> (fast in hardware, notoriously brittle to configure across NAT and
+							vendors) and <strong>OpenVPN</strong> (easier to deploy, but stuck in userspace with heavy TLS
+							overhead and slow reconnects).
+						</p>
+						<p>
+							Both protocols accumulated decades of backward-compatible cipher options—a design pattern called
+							<em>cipher agility</em> that historically led to downgrade attacks and complex misconfigurations.
+							WireGuard takes the opposite philosophy: <strong>opinionated, versioned cryptography</strong>
+							running directly inside the OS networking stack.
+						</p>
+
+						<!-- FIG 01 -->
+						<figure class="case-figure">
+							<div class="fig-head">
+								<span class="fig-num">FIG 01</span>
+								<span class="fig-title">Legacy Userspace VPN vs. Kernel-Space WireGuard</span>
+							</div>
+							<div class="fig-scroll">
+								<svg viewBox="0 0 820 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Comparison of OpenVPN userspace packet copying versus WireGuard kernel-space processing">
+									<defs>
+										<marker id="arr-ink-1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+											<path d="M0 1 L9 5 L0 9 Z" fill="#14161a" />
+										</marker>
+										<marker id="arr-stamp-1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+											<path d="M0 1 L9 5 L0 9 Z" fill="#a63024" />
+										</marker>
+									</defs>
+
+									<!-- TOP PANEL: LEGACY OPENVPN -->
+									<rect x="8" y="10" width="804" height="145" fill="#eff0f2" stroke="#c4c8ce" stroke-width="1" />
+									<text x="22" y="31" class="f-mono" font-size="10.5" font-weight="600" fill="#a63024" letter-spacing="1.2">A · LEGACY USERSPACE VPN (E.G. OPENVPN)</text>
+									<text x="796" y="31" text-anchor="end" class="f-mono" font-size="10" fill="#5a616c">~100,000+ LINES · CONTEXT SWITCHES</text>
+
+									<!-- Kernel / Userspace boundary line -->
+									<line x1="22" y1="88" x2="798" y2="88" stroke="#c4c8ce" stroke-width="1" stroke-dasharray="4 4" />
+									<text x="26" y="82" class="f-mono" font-size="9" fill="#5a616c">USERSPACE</text>
+									<text x="26" y="100" class="f-mono" font-size="9" fill="#5a616c">KERNEL SPACE</text>
+
+									<!-- App -->
+									<rect x="115" y="42" width="110" height="36" fill="#f8f9fa" stroke="#14161a" stroke-width="1.25" />
+									<text x="170" y="64" text-anchor="middle" class="f-mono" font-size="10.5" font-weight="500" fill="#14161a">App Socket</text>
+
+									<!-- TUN device in kernel -->
+									<rect x="265" y="102" width="115" height="38" fill="#f8f9fa" stroke="#14161a" stroke-width="1.25" />
+									<text x="322" y="120" text-anchor="middle" class="f-mono" font-size="10.5" font-weight="500" fill="#14161a">tun0 (Kernel)</text>
+									<text x="322" y="133" text-anchor="middle" class="f-mono" font-size="8.5" fill="#5a616c">Copy #1</text>
+
+									<!-- OpenVPN daemon in userspace -->
+									<rect x="425" y="40" width="165" height="40" fill="#f8f9fa" stroke="#a63024" stroke-width="1.5" />
+									<text x="507" y="57" text-anchor="middle" class="f-mono" font-size="10.5" font-weight="600" fill="#a63024">OpenVPN + OpenSSL</text>
+									<text x="507" y="71" text-anchor="middle" class="f-mono" font-size="8.5" fill="#5a616c">TLS encrypt · Copy #2</text>
+
+									<!-- Physical NIC in kernel -->
+									<rect x="640" y="102" width="140" height="38" fill="#f8f9fa" stroke="#14161a" stroke-width="1.25" />
+									<text x="710" y="120" text-anchor="middle" class="f-mono" font-size="10.5" font-weight="500" fill="#14161a">eth0 / NIC</text>
+									<text x="710" y="133" text-anchor="middle" class="f-mono" font-size="8.5" fill="#5a616c">Copy #3 → Wire</text>
+
+									<!-- Zig-zag arrows across boundary -->
+									<path d="M 225 60 L 245 60 L 245 121 L 260 121" fill="none" stroke="#a63024" stroke-width="1.5" marker-end="url(#arr-stamp-1)" />
+									<path d="M 380 121 L 402 121 L 402 60 L 420 60" fill="none" stroke="#a63024" stroke-width="1.5" marker-end="url(#arr-stamp-1)" />
+									<path d="M 590 60 L 615 60 L 615 121 L 635 121" fill="none" stroke="#a63024" stroke-width="1.5" marker-end="url(#arr-stamp-1)" />
+
+									<!-- BOTTOM PANEL: WIREGUARD -->
+									<rect x="8" y="172" width="804" height="148" fill="#f8f9fa" stroke="#14161a" stroke-width="1.25" />
+									<text x="22" y="193" class="f-mono" font-size="10.5" font-weight="600" fill="#14161a" letter-spacing="1.2">B · WIREGUARD (IN-KERNEL DATA PATH)</text>
+									<text x="796" y="193" text-anchor="end" class="f-mono" font-size="10" fill="#14161a">~4,000 LINES · ZERO USERSPACE HOPS</text>
+
+									<line x1="22" y1="248" x2="798" y2="248" stroke="#c4c8ce" stroke-width="1" stroke-dasharray="4 4" />
+									<text x="26" y="242" class="f-mono" font-size="9" fill="#5a616c">USERSPACE</text>
+									<text x="26" y="260" class="f-mono" font-size="9" fill="#5a616c">KERNEL SPACE</text>
+
+									<!-- App -->
+									<rect x="115" y="204" width="110" height="36" fill="#eff0f2" stroke="#14161a" stroke-width="1.25" />
+									<text x="170" y="226" text-anchor="middle" class="f-mono" font-size="10.5" font-weight="500" fill="#14161a">App Socket</text>
+
+									<!-- wg0 kernel module -->
+									<rect x="285" y="262" width="275" height="44" fill="#14161a" stroke="#14161a" stroke-width="1.25" />
+									<text x="422" y="281" text-anchor="middle" class="f-mono" font-size="10.5" font-weight="600" fill="#eff0f2">wg0 · Kernel Module</text>
+									<text x="422" y="296" text-anchor="middle" class="f-mono" font-size="9" fill="#c4c8ce">Cryptokey lookup + ChaCha20-Poly1305</text>
+
+									<!-- Physical NIC -->
+									<rect x="640" y="262" width="140" height="44" fill="#eff0f2" stroke="#14161a" stroke-width="1.25" />
+									<text x="710" y="281" text-anchor="middle" class="f-mono" font-size="10.5" font-weight="500" fill="#14161a">eth0 / NIC</text>
+									<text x="710" y="296" text-anchor="middle" class="f-mono" font-size="9" fill="#5a616c">UDP Datagram → Wire</text>
+
+									<!-- Direct straight kernel path -->
+									<path d="M 225 222 L 252 222 L 252 284 L 280 284" fill="none" stroke="#14161a" stroke-width="2" marker-end="url(#arr-ink-1)" />
+									<line x1="560" y1="284" x2="635" y2="284" stroke="#14161a" stroke-width="2" marker-end="url(#arr-ink-1)" />
+									<text x="598" y="276" text-anchor="middle" class="f-mono" font-size="9" font-weight="600" fill="#14161a">DIRECT</text>
+								</svg>
+							</div>
+							<figcaption>
+								FIG 01 — Userspace VPN daemons repeatedly copy packets across the kernel/userspace boundary
+								to encrypt them. WireGuard encrypts packets in place inside the kernel’s networking stack
+								(Linux mainline &amp; WireGuardNT on Windows), delivering near-line-rate throughput and lower
+								laptop battery drain.
+							</figcaption>
+						</figure>
+
+						<!-- COMPARISON TABLE -->
+						<div class="tbl-wrap">
+							<table>
+								<thead>
+									<tr>
+										<th>Dimension</th>
+										<th class="col-stamp">OpenVPN</th>
+										<th class="col-stamp">IPsec / IKEv2</th>
+										<th class="col-ink">WireGuard</th>
+									</tr>
+								</thead>
+								<tbody>
+									<tr>
+										<td>Codebase Size</td>
+										<td>~70,000+ lines plus OpenSSL (~500,000+ lines).</td>
+										<td>~400,000+ lines across kernel XFRM and IKE daemons (StrongSwan).</td>
+										<td>~4,000 lines of C—small enough for a single security engineer to audit.</td>
+									</tr>
+									<tr>
+										<td>Cryptography</td>
+										<td>Configurable TLS/SSL ciphers; risk of weak or mismatched settings.</td>
+										<td>Complex Phase 1/2 cipher proposals; frequent vendor interoperability quirks.</td>
+										<td>Fixed modern suite: Curve25519, ChaCha20-Poly1305, BLAKE2s, Noise_IKpsk2.</td>
+									</tr>
+									<tr>
+										<td>Performance</td>
+										<td>Userspace context-switching limits throughput; high CPU overhead.</td>
+										<td>Very fast with AES-NI hardware acceleration; heavy handshake state.</td>
+										<td>In-kernel, multi-core, near-line-rate even on low-power ARM routers &amp; phones.</td>
+									</tr>
+									<tr>
+										<td>Port Visibility</td>
+										<td>Responds to probes unless extra <code>tls-crypt</code> hardening is added.</td>
+										<td>Responds to IKE UDP/500 &amp; 4500 probes; exposes gateway fingerprint.</td>
+										<td>Completely silent to unauthenticated packets; appears closed to scanners.</td>
+									</tr>
+									<tr>
+										<td>Roaming &amp; Wake</td>
+										<td>Drops tunnel and runs multi-second TLS renegotiation on Wi-Fi switch.</td>
+										<td>Requires MOBIKE extension; often stalls on aggressive mobile NATs.</td>
+										<td>Built-in stateless roaming—endpoint updates automatically on next packet.</td>
+									</tr>
+									<tr>
+										<td>Key Management</td>
+										<td>X.509 PKI certificates, CRLs, and Easy-RSA chains.</td>
+										<td>Pre-shared secrets or X.509 certificates via IKEv2.</td>
+										<td>Simple 32-byte public/private key pairs (just like SSH), plus optional PSK.</td>
+									</tr>
+								</tbody>
+							</table>
+						</div>
+					</section>
+
+					<!-- SECTION 02: CRYPTOKEY ROUTING -->
+					<section class="case-section" id="cryptokey">
+						<p class="case-label">section 02</p>
+						<h2 class="case-h2">Cryptokey Routing: Identity and Routing in One Table</h2>
+						<p>
+							WireGuard’s core architectural breakthrough is called <strong>Cryptokey Routing</strong>. In
+							traditional VPNs, routing tables and authentication are separate layers that can drift out of
+							sync. In WireGuard, they are fused into a single peer table attached to the interface.
+						</p>
+						<p>
+							Every peer entry has just two mandatory ingredients: the peer’s <strong>32-byte public key</strong>
+							and a list of tunnel IP ranges called <strong><code>AllowedIPs</code></strong>. That single
+							table governs traffic in both directions:
+						</p>
+
+						<ol class="case-list">
+							<li>
+								<strong>Outbound (Encryption &amp; Routing):</strong> When your OS routes a packet into
+								<code>wg0</code> destined for <code>10.20.0.15</code>, WireGuard finds the peer whose
+								<code>AllowedIPs</code> contains <code>10.20.0.15</code>, encrypts the packet with that
+								peer’s session key, wraps it in UDP, and sends it to that peer’s endpoint IP and port.
+							</li>
+							<li>
+								<strong>Inbound (Decryption &amp; Anti-Spoofing):</strong> When an encrypted UDP packet
+								arrives, WireGuard authenticates and decrypts it to prove which public key sent it. It then
+								checks the decrypted inner source IP against that peer’s <code>AllowedIPs</code>. If a
+								compromised peer tries to spoof another subnet’s IP, WireGuard drops the packet immediately.
+							</li>
+						</ol>
+
+						<!-- FIG 02 -->
+						<figure class="case-figure">
+							<div class="fig-head">
+								<span class="fig-num">FIG 02</span>
+								<span class="fig-title">Cryptokey Routing Inside Interface wg0</span>
+							</div>
+							<div class="fig-scroll">
+								<svg viewBox="0 0 820 340" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Cryptokey routing table matching AllowedIPs to public keys for outbound and inbound traffic">
+									<defs>
+										<marker id="arr-ink-2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+											<path d="M0 1 L9 5 L0 9 Z" fill="#14161a" />
+										</marker>
+										<marker id="arr-stamp-2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+											<path d="M0 1 L9 5 L0 9 Z" fill="#a63024" />
+										</marker>
+									</defs>
+
+									<!-- Left: OS Kernel Packet -->
+									<rect x="16" y="54" width="160" height="82" fill="#eff0f2" stroke="#14161a" stroke-width="1.25" />
+									<text x="96" y="76" text-anchor="middle" class="f-mono" font-size="10" font-weight="600" fill="#14161a">OUTBOUND IP PACKET</text>
+									<text x="96" y="96" text-anchor="middle" class="f-mono" font-size="10" fill="#5a616c">Src: 10.20.0.1</text>
+									<text x="96" y="113" text-anchor="middle" class="f-mono" font-size="10" font-weight="600" fill="#a63024">Dst: 10.20.0.15</text>
+
+									<rect x="16" y="200" width="160" height="82" fill="#eff0f2" stroke="#14161a" stroke-width="1.25" />
+									<text x="96" y="222" text-anchor="middle" class="f-mono" font-size="10" font-weight="600" fill="#14161a">INBOUND CHECK</text>
+									<text x="96" y="242" text-anchor="middle" class="f-mono" font-size="9.5" fill="#14161a">Decrypt with Peer B key</text>
+									<text x="96" y="260" text-anchor="middle" class="f-mono" font-size="9.5" fill="#a63024">Is Src in AllowedIPs?</text>
+
+									<!-- Center: wg0 Cryptokey Table -->
+									<rect x="228" y="24" width="356" height="292" fill="#f8f9fa" stroke="#14161a" stroke-width="1.5" />
+									<rect x="228" y="24" width="356" height="34" fill="#14161a" />
+									<text x="406" y="45" text-anchor="middle" class="f-mono" font-size="10.5" font-weight="600" fill="#eff0f2" letter-spacing="0.8">INTERFACE wg0 · CRYPTOKEY TABLE</text>
+
+									<!-- Column headers -->
+									<text x="242" y="76" class="f-mono" font-size="9" font-weight="600" fill="#5a616c">PEER PUBLIC KEY</text>
+									<text x="382" y="76" class="f-mono" font-size="9" font-weight="600" fill="#5a616c">ALLOWED IPS</text>
+									<text x="486" y="76" class="f-mono" font-size="9" font-weight="600" fill="#5a616c">ENDPOINT</text>
+									<line x1="240" y1="84" x2="572" y2="84" stroke="#14161a" stroke-width="1" />
+
+									<!-- Row 1: Peer A (Highlighted match) -->
+									<rect x="238" y="92" width="336" height="58" fill="#eff0f2" stroke="#a63024" stroke-width="1.4" />
+									<text x="246" y="112" class="f-mono" font-size="9.5" font-weight="600" fill="#14161a">Peer A · Laptop</text>
+									<text x="246" y="128" class="f-mono" font-size="8.5" fill="#5a616c">pub: xTIBa…9kQ=</text>
+									<text x="382" y="116" class="f-mono" font-size="9.5" font-weight="600" fill="#a63024">10.20.0.15/32</text>
+									<text x="382" y="132" class="f-mono" font-size="8.5" fill="#5a616c">MATCH ✓</text>
+									<text x="486" y="116" class="f-mono" font-size="9" fill="#14161a">198.51.100.8</text>
+									<text x="486" y="132" class="f-mono" font-size="8.5" fill="#5a616c">UDP :51820</text>
+
+									<!-- Row 2: Peer B -->
+									<rect x="238" y="162" width="336" height="58" fill="#f8f9fa" stroke="#c4c8ce" stroke-width="1" />
+									<text x="246" y="182" class="f-mono" font-size="9.5" font-weight="600" fill="#14161a">Peer B · Branch GW</text>
+									<text x="246" y="198" class="f-mono" font-size="8.5" fill="#5a616c">pub: 4mZpQ…1vA=</text>
+									<text x="382" y="186" class="f-mono" font-size="9.5" fill="#14161a">192.168.40.0/24</text>
+									<text x="382" y="202" class="f-mono" font-size="8.5" fill="#5a616c">10.20.0.2/32</text>
+									<text x="486" y="186" class="f-mono" font-size="9" fill="#14161a">203.0.113.42</text>
+									<text x="486" y="202" class="f-mono" font-size="8.5" fill="#5a616c">UDP :51820</text>
+
+									<!-- Row 3: Peer C -->
+									<rect x="238" y="232" width="336" height="58" fill="#f8f9fa" stroke="#c4c8ce" stroke-width="1" />
+									<text x="246" y="252" class="f-mono" font-size="9.5" font-weight="600" fill="#14161a">Peer C · Cloud VM</text>
+									<text x="246" y="268" class="f-mono" font-size="8.5" fill="#5a616c">pub: H9rLc…7eM=</text>
+									<text x="382" y="256" class="f-mono" font-size="9.5" fill="#14161a">10.20.0.30/32</text>
+									<text x="382" y="272" class="f-mono" font-size="8.5" fill="#5a616c">single host</text>
+									<text x="486" y="256" class="f-mono" font-size="9" fill="#14161a">192.0.2.77</text>
+									<text x="486" y="272" class="f-mono" font-size="8.5" fill="#5a616c">UDP :51820</text>
+
+									<!-- Right: Encrypted UDP Output & Drop -->
+									<rect x="634" y="54" width="170" height="88" fill="#14161a" stroke="#14161a" stroke-width="1.25" />
+									<text x="719" y="76" text-anchor="middle" class="f-mono" font-size="10" font-weight="600" fill="#eff0f2">ENCRYPTED UDP</text>
+									<text x="719" y="96" text-anchor="middle" class="f-mono" font-size="9" fill="#c4c8ce">To: 198.51.100.8:51820</text>
+									<text x="719" y="113" text-anchor="middle" class="f-mono" font-size="9" fill="#c4c8ce">AEAD: ChaCha20-Poly1305</text>
+									<text x="719" y="130" text-anchor="middle" class="f-mono" font-size="8.5" fill="#eff0f2">Opaque ciphertext</text>
+
+									<rect x="634" y="196" width="170" height="88" fill="#eff0f2" stroke="#a63024" stroke-width="1.25" stroke-dasharray="4 3" />
+									<text x="719" y="218" text-anchor="middle" class="f-mono" font-size="10" font-weight="600" fill="#a63024">SPOOFED SRC IP?</text>
+									<text x="719" y="238" text-anchor="middle" class="f-mono" font-size="9" fill="#14161a">Peer B sends 10.20.0.15</text>
+									<text x="719" y="256" text-anchor="middle" class="f-mono" font-size="9" font-weight="600" fill="#a63024">SILENTLY DROPPED</text>
+									<text x="719" y="273" text-anchor="middle" class="f-mono" font-size="8.5" fill="#5a616c">Not in Peer B AllowedIPs</text>
+
+									<!-- Arrows -->
+									<line x1="176" y1="95" x2="222" y2="95" stroke="#14161a" stroke-width="1.8" marker-end="url(#arr-ink-2)" />
+									<line x1="584" y1="98" x2="628" y2="98" stroke="#14161a" stroke-width="1.8" marker-end="url(#arr-ink-2)" />
+									<line x1="228" y1="241" x2="182" y2="241" stroke="#14161a" stroke-width="1.5" marker-end="url(#arr-ink-2)" />
+									<line x1="584" y1="240" x2="628" y2="240" stroke="#a63024" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-stamp-2)" />
+								</svg>
+							</div>
+							<figcaption>
+								FIG 02 — AllowedIPs serves double duty: it acts as the outbound routing table for selecting
+								which peer key encrypts a packet, and as a strict inbound source-IP firewall (reverse path
+								filter) proving a peer cannot impersonate another device’s address.
+							</figcaption>
+						</figure>
+
+						<div class="case-stamp">
+							<p class="stamp-label">Split-Tunnel vs. Full-Tunnel in One Line</p>
+							<p>
+								Notice how clean routing policy becomes: setting <code>AllowedIPs = 10.20.0.0/24</code>
+								sends only internal office traffic into the tunnel (<strong>split-tunnel</strong>), while
+								setting <code>AllowedIPs = 0.0.0.0/0, ::/0</code> routes all internet traffic through that
+								peer (<strong>full-tunnel / exit node</strong>).
+							</p>
+						</div>
+					</section>
+
+					<!-- SECTION 03: HANDSHAKE & STEALTH -->
+					<section class="case-section" id="handshake">
+						<p class="case-label">section 03</p>
+						<h2 class="case-h2">1-RTT Noise Handshake &amp; Silent Stealth UDP</h2>
+						<p>
+							Older VPN protocols keep noisy background state machines alive and exchange half a dozen
+							round-trip messages just to establish a tunnel. WireGuard is <strong>quiet until needed</strong>:
+							if no application is sending packets, WireGuard sends nothing over the network.
+						</p>
+						<p>
+							The instant a packet enters <code>wg0</code> without an active session, WireGuard executes a
+							single-round-trip (<strong>1-RTT</strong>) handshake built on the
+							<strong>Noise Protocol Framework (<code>Noise_IKpsk2</code>)</strong>. Both sides already know
+							each other’s static public keys, so they immediately mix static and freshly generated ephemeral
+							Curve25519 keys into short-lived symmetric <strong>ChaCha20-Poly1305</strong> transport keys.
+						</p>
+
+						<!-- FIG 03 -->
+						<figure class="case-figure">
+							<div class="fig-head">
+								<span class="fig-num">FIG 03</span>
+								<span class="fig-title">1-RTT Ephemeral Handshake &amp; Silent Port Stealth</span>
+							</div>
+							<div class="fig-scroll">
+								<svg viewBox="0 0 820 340" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="WireGuard 1-RTT Noise handshake sequence compared against an unauthenticated internet scanner being silently dropped">
+									<defs>
+										<marker id="arr-ink-3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+											<path d="M0 1 L9 5 L0 9 Z" fill="#14161a" />
+										</marker>
+										<marker id="arr-stamp-3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+											<path d="M0 1 L9 5 L0 9 Z" fill="#a63024" />
+										</marker>
+									</defs>
+
+									<!-- Left Column: Legitimate Peer -->
+									<rect x="24" y="18" width="166" height="44" fill="#14161a" />
+									<text x="107" y="38" text-anchor="middle" class="f-mono" font-size="10.5" font-weight="600" fill="#eff0f2">INITIATOR (PEER A)</text>
+									<text x="107" y="53" text-anchor="middle" class="f-mono" font-size="8.5" fill="#c4c8ce">Knows Peer B public key</text>
+									<line x1="107" y1="62" x2="107" y2="318" stroke="#14161a" stroke-width="1.25" stroke-dasharray="3 3" />
+
+									<!-- Center Column: Responder -->
+									<rect x="330" y="18" width="176" height="44" fill="#14161a" />
+									<text x="418" y="38" text-anchor="middle" class="f-mono" font-size="10.5" font-weight="600" fill="#eff0f2">RESPONDER (PEER B)</text>
+									<text x="418" y="53" text-anchor="middle" class="f-mono" font-size="8.5" fill="#c4c8ce">Listening UDP :51820</text>
+									<line x1="418" y1="62" x2="418" y2="318" stroke="#14161a" stroke-width="1.25" stroke-dasharray="3 3" />
+
+									<!-- Right Column: Internet Scanner -->
+									<rect x="636" y="18" width="160" height="44" fill="#f8f9fa" stroke="#a63024" stroke-width="1.5" />
+									<text x="716" y="38" text-anchor="middle" class="f-mono" font-size="10.5" font-weight="600" fill="#a63024">PORT SCANNER</text>
+									<text x="716" y="53" text-anchor="middle" class="f-mono" font-size="8.5" fill="#5a616c">Unknown / No Key</text>
+									<line x1="716" y1="62" x2="716" y2="318" stroke="#a63024" stroke-width="1.25" stroke-dasharray="3 3" />
+
+									<!-- Step 1: Handshake Initiation -->
+									<line x1="112" y1="104" x2="410" y2="104" stroke="#14161a" stroke-width="2" marker-end="url(#arr-ink-3)" />
+									<rect x="148" y="79" width="228" height="20" fill="#eff0f2" />
+									<text x="262" y="93" text-anchor="middle" class="f-mono" font-size="9.5" font-weight="600" fill="#14161a">1 · Handshake Init (148 bytes)</text>
+									<text x="262" y="119" text-anchor="middle" class="f-mono" font-size="8.5" fill="#5a616c">Ephemeral key + encrypted static key + TAI64N timestamp</text>
+
+									<!-- Step 2: Handshake Response -->
+									<line x1="412" y1="168" x2="114" y2="168" stroke="#14161a" stroke-width="2" marker-end="url(#arr-ink-3)" />
+									<rect x="148" y="143" width="228" height="20" fill="#eff0f2" />
+									<text x="262" y="157" text-anchor="middle" class="f-mono" font-size="9.5" font-weight="600" fill="#14161a">2 · Handshake Response (92 bytes)</text>
+									<text x="262" y="183" text-anchor="middle" class="f-mono" font-size="8.5" fill="#5a616c">Responder ephemeral key · Forward-secret keys derived</text>
+
+									<!-- Step 3: Encrypted Transport Data -->
+									<rect x="128" y="212" width="268" height="44" fill="#eff0f2" stroke="#14161a" stroke-width="1.25" />
+									<text x="262" y="231" text-anchor="middle" class="f-mono" font-size="9.5" font-weight="600" fill="#14161a">3 · Encrypted Transport Packets ⇄</text>
+									<text x="262" y="246" text-anchor="middle" class="f-mono" font-size="8.5" fill="#5a616c">ChaCha20-Poly1305 · Auto-rekey every ~120s</text>
+
+									<!-- Step 4: Idle / Roaming note -->
+									<rect x="128" y="274" width="268" height="32" fill="#f8f9fa" stroke="#c4c8ce" stroke-width="1" />
+									<text x="262" y="294" text-anchor="middle" class="f-mono" font-size="8.5" fill="#5a616c">Zero chatter when idle · Instant key-bound roaming</text>
+
+									<!-- Right side: Scanner probe silently dropped -->
+									<line x1="710" y1="128" x2="432" y2="128" stroke="#a63024" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr-stamp-3)" />
+									<text x="572" y="119" text-anchor="middle" class="f-mono" font-size="9.5" font-weight="600" fill="#a63024">UDP Probe / Garbage</text>
+
+									<rect x="444" y="148" width="250" height="68" fill="#f8f9fa" stroke="#a63024" stroke-width="1.25" />
+									<text x="569" y="168" text-anchor="middle" class="f-mono" font-size="9.5" font-weight="600" fill="#a63024">MAC VERIFICATION FAILS</text>
+									<text x="569" y="185" text-anchor="middle" class="f-mono" font-size="8.5" fill="#14161a">Packet discarded in microseconds.</text>
+									<text x="569" y="201" text-anchor="middle" class="f-mono" font-size="8.5" fill="#5a616c">NO reply · NO ICMP · NO banner</text>
+
+									<!-- Under DoS note -->
+									<rect x="444" y="236" width="250" height="58" fill="#eff0f2" stroke="#c4c8ce" stroke-width="1" />
+									<text x="569" y="255" text-anchor="middle" class="f-mono" font-size="9" font-weight="600" fill="#14161a">ANTI-DOS COOKIE MODE</text>
+									<text x="569" y="271" text-anchor="middle" class="f-mono" font-size="8.5" fill="#5a616c">Under flood load, stateless MAC2</text>
+									<text x="569" y="284" text-anchor="middle" class="f-mono" font-size="8.5" fill="#5a616c">cookies protect CPU from exhaustion.</text>
+								</svg>
+							</div>
+							<figcaption>
+								FIG 03 — Because both peers pre-share static public keys, WireGuard completes mutual
+								authentication and ephemeral key agreement in a single round trip (~240 bytes total) and
+								automatically rotates session keys every two minutes for perfect forward secrecy. Unauthorized
+								scanners receive absolute silence.
+							</figcaption>
+						</figure>
+
+						<h3 class="case-h3">The fixed cryptographic toolkit</h3>
+						<p>
+							Rather than letting admins accidentally enable weak ciphers, WireGuard locks in one conservative,
+							peer-reviewed suite—and if a future flaw were ever discovered in any primitive, the protocol
+							increments its version number cleanly:
+						</p>
+						<ol class="case-list">
+							<li>
+								<strong>Curve25519</strong> for Elliptic-Curve Diffie-Hellman (ECDH) key agreement—fast,
+								constant-time, and resistant to timing side-channels.
+							</li>
+							<li>
+								<strong>ChaCha20 + Poly1305</strong> for Authenticated Encryption with Associated Data
+								(AEAD)—delivering high throughput on phones, ARM appliances, and servers alike without
+								requiring specialized AES CPU instructions.
+							</li>
+							<li>
+								<strong>BLAKE2s &amp; HKDF</strong> for cryptographic hashing, MACs, and key derivation,
+								paired with a monotonically increasing <code>TAI64N</code> timestamp to defeat replay
+								attacks.
+							</li>
+							<li>
+								<strong>Optional 256-bit Pre-Shared Key (PSK)</strong> mixed into the handshake per peer
+								pair—adding symmetric post-quantum defense-in-depth on top of Curve25519.
+							</li>
+						</ol>
+					</section>
+
+					<!-- SECTION 04: STANDALONE VS TAILSCALE -->
+					<section class="case-section" id="tailscale">
+						<p class="case-label">section 04</p>
+						<h2 class="case-h2">Where Standalone WireGuard Stops—and Tailscale Begins</h2>
+						<p>
+							WireGuard’s creator deliberately kept the protocol focused on one job:
+							<strong>encrypting and routing IP packets between known peers</strong>. It intentionally leaves
+							out user logins, key distribution, IP address allocation, NAT hole-punching, and team access
+							policies.
+						</p>
+						<p>
+							For a handful of static servers or a two-site office link where you control both routers and
+							have a static public IP, <strong>standalone WireGuard</strong> is unbeatable—a 15-line config
+							file and you are done. Once you manage dozens of laptops, dynamic ISP addresses, employee
+							onboarding/offboarding, and port-level ACLs, maintaining static <code>wg0.conf</code> files by
+							hand becomes operational toil. That is the exact layer <strong>mesh orchestration tools like
+							<a href="/tailscale/">Tailscale</a></strong> automate on top of WireGuard.
+						</p>
+
+						<!-- FIG 04 -->
+						<figure class="case-figure">
+							<div class="fig-head">
+								<span class="fig-num">FIG 04</span>
+								<span class="fig-title">Standalone WireGuard vs. WireGuard + Tailscale</span>
+							</div>
+							<div class="fig-scroll">
+								<svg viewBox="0 0 820 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Architectural comparison between standalone WireGuard static configs and Tailscale automated control plane over WireGuard">
+									<!-- Left Panel: Standalone WireGuard -->
+									<rect x="10" y="14" width="388" height="272" fill="#eff0f2" stroke="#c4c8ce" stroke-width="1" />
+									<text x="26" y="38" class="f-mono" font-size="10.5" font-weight="600" fill="#14161a" letter-spacing="0.9">STANDALONE WIREGUARD</text>
+									<text x="26" y="54" class="f-mono" font-size="9" fill="#5a616c">Best for static site-to-site &amp; small server links</text>
+
+									<rect x="26" y="72" width="356" height="84" fill="#f8f9fa" stroke="#a63024" stroke-width="1.25" stroke-dasharray="4 3" />
+									<text x="40" y="93" class="f-mono" font-size="9.5" font-weight="600" fill="#a63024">MANUAL OPERATIONS LAYER (YOU)</text>
+									<text x="40" y="112" class="f-mono" font-size="9" fill="#14161a">• Generate &amp; copy public keys into wg0.conf</text>
+									<text x="40" y="128" class="f-mono" font-size="9" fill="#14161a">• Open UDP :51820 on at least one firewall</text>
+									<text x="40" y="144" class="f-mono" font-size="9" fill="#14161a">• Manually assign tunnel IPs &amp; revoke lost laptops</text>
+
+									<rect x="26" y="172" width="356" height="96" fill="#14161a" />
+									<text x="204" y="198" text-anchor="middle" class="f-mono" font-size="11" font-weight="600" fill="#eff0f2">WIREGUARD DATA PLANE</text>
+									<text x="204" y="218" text-anchor="middle" class="f-mono" font-size="9.5" fill="#c4c8ce">Kernel wg0 · Cryptokey Routing</text>
+									<text x="204" y="236" text-anchor="middle" class="f-mono" font-size="9" fill="#c4c8ce">Curve25519 · ChaCha20-Poly1305 · UDP</text>
+									<text x="204" y="255" text-anchor="middle" class="f-mono" font-size="8.5" fill="#eff0f2">Zero external dependencies</text>
+
+									<!-- Right Panel: WireGuard + Tailscale -->
+									<rect x="422" y="14" width="388" height="272" fill="#f8f9fa" stroke="#14161a" stroke-width="1.25" />
+									<text x="438" y="38" class="f-mono" font-size="10.5" font-weight="600" fill="#14161a" letter-spacing="0.9">WIREGUARD + TAILSCALE</text>
+									<text x="438" y="54" class="f-mono" font-size="9" fill="#5a616c">Best for teams, laptops, cloud + office meshes</text>
+
+									<rect x="438" y="72" width="356" height="84" fill="#eff0f2" stroke="#14161a" stroke-width="1.25" />
+									<text x="452" y="93" class="f-mono" font-size="9.5" font-weight="600" fill="#14161a">AUTOMATED CONTROL PLANE (TAILSCALE)</text>
+									<text x="452" y="112" class="f-mono" font-size="9" fill="#14161a">• SSO sign-in (M365 / Google / Okta) + key sync</text>
+									<text x="452" y="128" class="f-mono" font-size="9" fill="#14161a">• NAT traversal + DERP fallback (0 open ports)</text>
+									<text x="452" y="144" class="f-mono" font-size="9" fill="#14161a">• Central ACL policy, MagicDNS &amp; instant revoke</text>
+
+									<rect x="438" y="172" width="356" height="96" fill="#14161a" />
+									<text x="616" y="198" text-anchor="middle" class="f-mono" font-size="11" font-weight="600" fill="#eff0f2">EXACT SAME WIREGUARD ENGINE</text>
+									<text x="616" y="218" text-anchor="middle" class="f-mono" font-size="9.5" fill="#c4c8ce">End-to-End Encrypted Peer-to-Peer Tunnels</text>
+									<text x="616" y="236" text-anchor="middle" class="f-mono" font-size="9" fill="#c4c8ce">Curve25519 · ChaCha20-Poly1305 · UDP</text>
+									<text x="616" y="255" text-anchor="middle" class="f-mono" font-size="8.5" fill="#eff0f2">Private keys never leave your devices</text>
+								</svg>
+							</div>
+							<figcaption>
+								FIG 04 — WireGuard is the high-speed encrypted data plane. You can manage it manually with
+								static config files for simple point-to-point links, or pair it with a control plane like
+								Tailscale (or self-hosted Headscale) to automate keys, NAT traversal, and identity at scale.
+							</figcaption>
+						</figure>
+
+						<div class="case-stamp">
+							<p class="stamp-label">Companion Guide</p>
+							<p>
+								Want to see how Tailscale automates WireGuard key exchange, NAT traversal, and office Subnet
+								Routers without opening firewall ports? Read the companion explainer:
+								<a href="/tailscale/">How Tailscale Works →</a>
+							</p>
+						</div>
+					</section>
+
+					<!-- SECTION 05: INTERACTIVE SCENARIO SWITCHER -->
+					<section class="case-section" id="scenarios">
+						<p class="case-label">section 05</p>
+						<h2 class="case-h2">What Happens on the Wire in Real Scenarios</h2>
+						<p>
+							Select a day-to-day operational scenario to compare how a legacy VPN behaves versus WireGuard:
+						</p>
+
+						<div class="scenario-wrap">
+							<div class="scenario-tabs" role="tablist" aria-label="WireGuard packet scenarios">
+								<button class="tab" role="tab" aria-selected="true" data-tab="s1" type="button">
+									01 · Normal Packet Flow
+								</button>
+								<button class="tab" role="tab" aria-selected="false" data-tab="s2" type="button">
+									02 · Internet Port Scan
+								</button>
+								<button class="tab" role="tab" aria-selected="false" data-tab="s3" type="button">
+									03 · Wi-Fi → 5G Roaming
+								</button>
+								<button class="tab" role="tab" aria-selected="false" data-tab="s4" type="button">
+									04 · Site-to-Site Link
+								</button>
+							</div>
+
+							<div class="scenario-panel active" id="s1" role="tabpanel">
+								<h3 class="scenario-heading">Sending an internal file over an active tunnel</h3>
+								<div class="scenario-grid">
+									<div class="scenario-col legacy">
+										<h4>Legacy Userspace VPN</h4>
+										<p>
+											Each packet leaves the app, enters the kernel <code>tun0</code> interface, gets
+											copied up into the userspace daemon for OpenSSL encryption, and is copied back into
+											the kernel to leave the physical NIC—burning CPU cycles on every hop.
+										</p>
+										<span class="path-line">App → Kernel → Userspace TLS → Kernel → NIC</span>
+									</div>
+									<div class="scenario-col wg">
+										<h4>WireGuard</h4>
+										<p>
+											The kernel routes the packet straight to <code>wg0</code>, matches the destination IP
+											to a peer’s public key, encrypts it in-place with ChaCha20-Poly1305, and hands the
+											UDP datagram directly to the network card.
+										</p>
+										<span class="path-line">App → Kernel wg0 (Cryptokey + AEAD) → NIC</span>
+									</div>
+								</div>
+							</div>
+
+							<div class="scenario-panel" id="s2" role="tabpanel">
+								<h3 class="scenario-heading">Automated botnet scanning your gateway IP on UDP 51820</h3>
+								<div class="scenario-grid">
+									<div class="scenario-col legacy">
+										<h4>Legacy VPN Appliance</h4>
+										<p>
+											Typically responds with an IKEv2 banner, SSL/TLS login portal, or protocol error—
+											confirming a VPN gateway is listening and exposing its firmware version to exploit
+											scanners.
+										</p>
+										<span class="path-line">Scanner → Gateway → Banner / Error Reply (Exposed)</span>
+									</div>
+									<div class="scenario-col wg">
+										<h4>WireGuard</h4>
+										<p>
+											Checks the packet’s cryptographic MAC in microseconds. Because the scanner does not
+											possess a valid peer key, WireGuard discards the packet silently with zero reply—
+											looking indistinguishable from a black-holed port.
+										</p>
+										<span class="path-line">Scanner → wg0 MAC Check Fails → Silent Drop (0 bytes out)</span>
+									</div>
+								</div>
+							</div>
+
+							<div class="scenario-panel" id="s3" role="tabpanel">
+								<h3 class="scenario-heading">Closing a laptop at the office and opening it on 5G</h3>
+								<div class="scenario-grid">
+									<div class="scenario-col legacy">
+										<h4>Legacy VPN Client</h4>
+										<p>
+											Detects a dead tunnel after a keepalive timeout, drops active SSH/RDP sessions, shows
+											a reconnecting spinner, and re-runs full TLS/IKE negotiation plus MFA prompts.
+										</p>
+										<span class="path-line">IP Change → Timeout → Drop Session → Full Re-Auth</span>
+									</div>
+									<div class="scenario-col wg">
+										<h4>WireGuard</h4>
+										<p>
+											Sends the next authenticated UDP packet from the new 5G IP. The remote peer verifies
+											the Poly1305 tag, immediately updates the sender’s endpoint IP in memory, and keeps
+											the existing TCP/SSH connections alive seamlessly.
+										</p>
+										<span class="path-line">New IP Packet → Verified by Key → Endpoint Updated (~0ms)</span>
+									</div>
+								</div>
+							</div>
+
+							<div class="scenario-panel" id="s4" role="tabpanel">
+								<h3 class="scenario-heading">Connecting HQ and a branch office behind two routers</h3>
+								<div class="scenario-grid">
+									<div class="scenario-col legacy">
+										<h4>IPsec Site-to-Site</h4>
+										<p>
+											Requires matching Phase 1 &amp; Phase 2 cipher proposals, DH groups, lifetimes, and
+											NAT-T timers across both firewall vendors; a single mismatch breaks the tunnel with
+											cryptic logs.
+										</p>
+										<span class="path-line">Phase 1 IKE → Phase 2 ESP → Vendor-Specific Tuning</span>
+									</div>
+									<div class="scenario-col wg">
+										<h4>WireGuard Site-to-Site</h4>
+										<p>
+											Exchange two 44-character public keys, set each side’s <code>AllowedIPs</code> to
+											the remote office subnet (e.g., <code>192.168.40.0/24</code>), and point one router
+											at the other’s UDP port. No cipher menus, no Phase 1/2 mismatches.
+										</p>
+										<span class="path-line">PubKey + AllowedIPs + Endpoint → Instant Layer 3 Link</span>
+									</div>
+								</div>
+							</div>
+						</div>
+					</section>
+
+					<!-- SECTION 06: FAQ -->
+					<section class="case-section" id="faq">
+						<p class="case-label">section 06</p>
+						<h2 class="case-h2">Common Questions From Network Administrators</h2>
+
+						<div class="faq-list">
+							<details class="faq-item" open>
+								<summary>Does WireGuard work on Windows, macOS, iOS, and routers—not just Linux?</summary>
+								<div class="faq-body">
+									<p>
+										<strong>Yes.</strong> Linux includes WireGuard natively in the mainline kernel (5.6+),
+										and Windows uses a high-performance native kernel driver (<strong>WireGuardNT</strong>).
+										macOS, iOS, and Android run official sandboxed Network Extension apps powered by
+										<code>wireguard-go</code>, while FreeBSD/OPNsense, pfSense, MikroTik, Ubiquiti UniFi,
+										and OpenWrt all have first-class WireGuard support.
+									</p>
+								</div>
+							</details>
+
+							<details class="faq-item">
+								<summary>Does WireGuard support TCP if a hotel firewall blocks all UDP?</summary>
+								<div class="faq-body">
+									<p>
+										<strong>No—by design.</strong> Tunneling TCP inside TCP causes severe congestion-control
+										meltdowns (TCP meltdown) whenever packet loss occurs. WireGuard runs strictly over UDP.
+										If you need guaranteed fallback through UDP-blocking guest Wi-Fi or corporate proxies, an
+										orchestration layer like <a href="/tailscale/">Tailscale</a> wraps WireGuard packets over
+										HTTPS/443 relays (DERP) only when direct UDP is blocked.
+									</p>
+								</div>
+							</details>
+
+							<details class="faq-item">
+								<summary>How does WireGuard handle forward secrecy and key rotation?</summary>
+								<div class="faq-body">
+									<p>
+										Your static Curve25519 keys are used only to authenticate peers during the handshake—never
+										to encrypt bulk traffic directly. Every active tunnel automatically negotiates fresh
+										ephemeral symmetric session keys roughly <strong>every 120 seconds</strong> (or after
+										2<sup>60</sup> messages) and erases old keys from RAM shortly afterward. Even if a
+										device’s long-term static key were stolen later, previously captured traffic cannot be
+										decrypted.
+									</p>
+								</div>
+							</details>
+
+							<details class="faq-item">
+								<summary>Is WireGuard ready for post-quantum threats?</summary>
+								<div class="faq-body">
+									<p>
+										WireGuard supports an optional 256-bit <strong>Pre-Shared Key (<code>PresharedKey</code>)</strong>
+										per peer pair that is mixed directly into the symmetric session key derivation. Combined
+										with ChaCha20-Poly1305 (256-bit symmetric encryption), enabling a PSK protects recorded
+										WireGuard sessions against future quantum computers breaking Curve25519 (“harvest now,
+										decrypt later” attacks).
+									</p>
+								</div>
+							</details>
+
+							<details class="faq-item">
+								<summary>Why doesn’t standalone WireGuard include user logins or dynamic IP assignment?</summary>
+								<div class="faq-body">
+									<p>
+										Keeping user authentication, DHCP/IPAM, DNS, and access-control policies out of the kernel
+										protocol is what keeps WireGuard at ~4,000 lines of rock-solid, auditable code. You pair
+										it with whatever management layer fits your team—static config files + Ansible for a few
+										servers, or Tailscale / Headscale / NetBird when you want SSO and zero-touch device
+										provisioning.
+									</p>
+								</div>
+							</details>
+						</div>
+					</section>
+
+					<footer class="case-footer">
+						<strong>Technical Architecture Brief</strong> · Prepared for client IT &amp; network teams.<br />
+						WireGuard® is a registered trademark of Jason A. Donenfeld. OpenVPN and Tailscale are trademarks of
+						their respective owners.
+					</footer>
+				</article>
+			</div>
+		</div>
+
+		<script>
+			document.querySelectorAll('.scenario-tabs .tab').forEach((btn) => {
+				btn.addEventListener('click', () => {
+					const targetId = btn.dataset.tab;
+					document.querySelectorAll('.scenario-tabs .tab').forEach((b) => {
+						b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+					});
+					document.querySelectorAll('.scenario-panel').forEach((p) => {
+						p.classList.toggle('active', p.id === targetId);
+					});
+				});
+			});
+		</script>
+		<script src="/comments.js" data-guide="wireguard" defer></script>
+	</body>
+</html>
